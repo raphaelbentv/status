@@ -691,6 +691,8 @@
  "set.bgmon.title": "System monitor in the background",
  "set.brightness.desc": "F1/F2 also adjust external displays over DDC/CI, in addition to the built-in display handled natively by macOS. Requires Accessibility permission — the same one as the keyboard lock.",
  "set.brightness.missing": "Permission missing: the keys will only control the built-in display.",
+ "set.extraDim.desc": "When the backlight hits its minimum (a few nits on a Studio Display), the low end of the slider keeps dimming the screen through gamma, down to black.",
+ "set.extraDim.title": "Software dimming down to 0",
  "set.brightness.title": "Control brightness from the keyboard",
  "set.cadence.desc": "Reading frequency while the monitor is active. History keeps 300 points: 5 min at 1 s, 25 min at 5 s.",
  "set.cadence.title": "System monitor cadence",

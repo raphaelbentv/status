@@ -691,6 +691,8 @@
  "set.bgmon.title": "Moniteur système en arrière-plan",
  "set.brightness.desc": "F1/F2 ajustent aussi les écrans externes en DDC/CI, en plus de l’écran interne géré nativement par macOS. Nécessite l’autorisation d’Accessibilité — la même que le verrou clavier.",
  "set.brightness.missing": "Autorisation manquante : les touches ne piloteront que l’écran interne.",
+ "set.extraDim.desc": "Quand le rétroéclairage atteint son minimum (quelques nits sur un Studio Display), le bas du curseur continue d’assombrir l’écran par gamma, jusqu’au noir.",
+ "set.extraDim.title": "Gradation logicielle jusqu’à 0",
  "set.brightness.title": "Piloter la luminosité au clavier",
  "set.cadence.desc": "Fréquence des relevés quand le moniteur est actif. L’historique garde 300 points : 5 min à 1 s, 25 min à 5 s.",
  "set.cadence.title": "Cadence du moniteur système",

@@ -586,6 +586,7 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return NO; }
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    TMRestoreDisplayGamma();
     [self.lidTimer invalidate];
     [self.lidAutoTimer invalidate];
     [self stopFansForTermination];
@@ -1929,6 +1930,12 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         [self installBrightnessKeyMonitor];
         [self pushData];
     }
+    if ([action isEqualToString:@"toggleExtraDimming"]) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        [defaults setBool:!TMExtraDimmingEnabled() forKey:TMExtraDimmingDefaultsKey];
+        for (TMDisplay *display in self.displayManager.displays) [display syncFromHardware];  // désactivation : rend le gamma d'origine
+        [self pushData];
+    }
     if ([action isEqualToString:@"setMetricsInterval"]) {
         [NSUserDefaults.standardUserDefaults setInteger:[body[@"value"] integerValue] forKey:@"metricsIntervalSeconds"];
         [self startSystemMonitor];  // recrée le timer à la nouvelle cadence
@@ -2086,6 +2093,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             @"updates": @{ @"available": @(self.updater.available), @"automatic": @(self.updater.automatic),
                            @"version": NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"" },
             @"brightnessKeys": @([self brightnessKeysEnabled]),
+            @"extraDimming": @(TMExtraDimmingEnabled()),
             @"menuBarWidgets": [NSUserDefaults.standardUserDefaults arrayForKey:@"menuBarWidgets"] ?: @[],
             @"menuBarWidgetConfig": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{},
             @"widgetPanelConfig": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetPanelConfig"] ?: @{},

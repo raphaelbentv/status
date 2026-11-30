@@ -31,6 +31,21 @@ double TMClampBrightnessPercent(double percent);
 // sens. Le résultat reste dans [0, 100].
 double TMSteppedBrightness(double current, BOOL increase, double stepPercent);
 
+// Gradation logicielle sous le minimum matériel (Studio Display : quelques nits au plus bas).
+// Avec l'option active, la zone basse du curseur [0, TMExtraDimZone] n'agit plus sur le
+// rétroéclairage (laissé à son minimum) mais sur une table gamma qui assombrit jusqu'au noir ;
+// au-dessus, le curseur pilote le matériel de 0 à 100 %.
+extern const double TMExtraDimZone;
+// Curseur composite -> (matériel %, facteur gamma 0…1).
+void TMExtraDimSplit(double composite, double *outHardware, double *outDim);
+// (matériel %, facteur gamma) -> curseur composite. Inverse de TMExtraDimSplit.
+double TMExtraDimCompose(double hardware, double dim);
+// Clé NSUserDefaults de l'option.
+extern NSString *const TMExtraDimmingDefaultsKey;
+BOOL TMExtraDimmingEnabled(void);  // actif par défaut
+// Rend à tous les écrans leur table gamma d'origine (à appeler à la fermeture).
+void TMRestoreDisplayGamma(void);
+
 // Conversion pourcentage <-> valeur VCP (l'échelle interne du moniteur, qui n'est pas toujours
 // 0-100 : certains exposent 0-64). `maximum` à 0 signale un VCP mal formé : 0 en sortie plutôt
 // qu'une division par zéro.

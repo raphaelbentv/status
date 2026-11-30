@@ -691,6 +691,8 @@
  "set.bgmon.title": "Monitor del sistema en segundo plano",
  "set.brightness.desc": "F1/F2 también ajustan las pantallas externas mediante DDC/CI, además de la pantalla interna que gestiona macOS de forma nativa. Requiere el permiso de Accesibilidad, el mismo que el bloqueo del teclado.",
  "set.brightness.missing": "Falta el permiso: las teclas solo controlarán la pantalla interna.",
+ "set.extraDim.desc": "Cuando la retroiluminación llega a su mínimo (unos pocos nits en un Studio Display), el tramo bajo del control sigue oscureciendo la pantalla por gamma, hasta el negro.",
+ "set.extraDim.title": "Atenuación por software hasta 0",
  "set.brightness.title": "Controlar el brillo con el teclado",
  "set.cadence.desc": "Frecuencia de las lecturas cuando el monitor está activo. El historial guarda 300 puntos: 5 min a 1 s, 25 min a 5 s.",
  "set.cadence.title": "Cadencia del monitor del sistema",

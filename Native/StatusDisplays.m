@@ -19,6 +19,35 @@ double TMSteppedBrightness(double current, BOOL increase, double stepPercent) {
     return TMClampBrightnessPercent(current + (increase ? step : -step));
 }
 
+const double TMExtraDimZone = 20.0;
+NSString *const TMExtraDimmingDefaultsKey = @"extraDimmingEnabled";
+
+void TMExtraDimSplit(double composite, double *outHardware, double *outDim) {
+    double c = TMClampBrightnessPercent(composite);
+    if (c <= TMExtraDimZone) { *outHardware = 0; *outDim = c / TMExtraDimZone; return; }
+    *outHardware = (c - TMExtraDimZone) / (100.0 - TMExtraDimZone) * 100.0;
+    *outDim = 1.0;
+}
+
+double TMExtraDimCompose(double hardware, double dim) {
+    if (dim < 1.0) return round(MIN(MAX(dim, 0.0), 1.0) * TMExtraDimZone);
+    return round(TMExtraDimZone + TMClampBrightnessPercent(hardware) / 100.0 * (100.0 - TMExtraDimZone));
+}
+
+// Actif par défaut : sans clé enregistrée, la gradation est en service.
+BOOL TMExtraDimmingEnabled(void) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:TMExtraDimmingDefaultsKey];
+    return value ? [value boolValue] : YES;
+}
+
+void TMRestoreDisplayGamma(void) { CGDisplayRestoreColorSyncSettings(); }
+
+static void TMApplyGamma(CGDirectDisplayID display, double factor) {
+    if (factor >= 1.0) { CGDisplayRestoreColorSyncSettings(); return; }  // restaure tous les écrans : l'état gamma est global
+    CGGammaValue f = (CGGammaValue)MAX(factor, 0.0);
+    CGSetDisplayTransferByFormula(display, 0, f, 1, 0, f, 1, 0, f, 1);
+}
+
 NSInteger TMPercentFromVCPValue(uint16_t current, uint16_t maximum) {
     if (maximum == 0) return 0;
     double percent = 100.0 * (double)current / (double)maximum;
@@ -177,6 +206,7 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
     CFTypeRef _avService;    // +1, écrans externes uniquement ; libéré au dealloc
     uint16_t _ddcMaximum;    // maximum VCP relevé à la détection ; nécessaire pour reconvertir un %
     BOOL _useDisplayServices; // méthode retenue : DisplayServices (Apple) plutôt que DDC/CI (tiers)
+    double _dimFactor;       // gradation gamma appliquée (1 = aucune)
     BOOL _ddcWriteOnly;      // DDC pilotable en écriture mais illisible : on n'exige pas la lecture
 }
 
@@ -187,6 +217,7 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
                          avService:(nullable CFTypeRef)avService {
     if ((self = [super init])) {
         _displayID = displayID;
+        _dimFactor = 1.0;
         _kind = kind;
         _name = [name copy];
         _identifier = [identifier copy];
@@ -221,7 +252,10 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
         if (TMDisplayServicesGet(_displayID, &value) == 0 && value >= 0) {
             _useDisplayServices = YES;
             _available = YES;
-            _brightnessPercent = @(round(TMClampBrightnessPercent(value * 100.0)));
+            double hardware = round(TMClampBrightnessPercent(value * 100.0));
+            BOOL extra = TMExtraDimmingEnabled();
+            if (!extra && _dimFactor < 1.0) { _dimFactor = 1.0; TMApplyGamma(_displayID, 1.0); }
+            _brightnessPercent = @(extra ? TMExtraDimCompose(hardware, _dimFactor) : hardware);
             return;
         }
     }
@@ -265,7 +299,10 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
     double clamped = TMClampBrightnessPercent(percent);
     if (_useDisplayServices) {
         if (!TMDisplayServicesSet) return NO;
-        if (TMDisplayServicesSet(_displayID, (float)(clamped / 100.0)) != 0) return NO;
+        double hardware = clamped, dim = 1.0;
+        if (TMExtraDimmingEnabled()) TMExtraDimSplit(clamped, &hardware, &dim);
+        if (TMDisplayServicesSet(_displayID, (float)(hardware / 100.0)) != 0) return NO;
+        if (dim != _dimFactor) { _dimFactor = dim; TMApplyGamma(_displayID, dim); }
         _brightnessPercent = @(round(clamped));
         return YES;
     }

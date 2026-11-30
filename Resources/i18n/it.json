@@ -691,6 +691,8 @@
  "set.bgmon.title": "Monitor di sistema in background",
  "set.brightness.desc": "F1/F2 regolano anche gli schermi esterni via DDC/CI, oltre allo schermo interno gestito nativamente da macOS. Richiede l’autorizzazione Accessibilità — la stessa del blocco tastiera.",
  "set.brightness.missing": "Autorizzazione mancante: i tasti controlleranno solo lo schermo interno.",
+ "set.extraDim.desc": "Quando la retroilluminazione raggiunge il minimo (pochi nit su uno Studio Display), la parte bassa del cursore continua a scurire lo schermo via gamma, fino al nero.",
+ "set.extraDim.title": "Attenuazione software fino a 0",
  "set.brightness.title": "Controlla la luminosità da tastiera",
  "set.cadence.desc": "Frequenza delle rilevazioni quando il monitor è attivo. Lo storico conserva 300 punti: 5 min a 1 s, 25 min a 5 s.",
  "set.cadence.title": "Cadenza del monitor di sistema",

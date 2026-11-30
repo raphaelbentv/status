@@ -2280,6 +2280,14 @@ static void TestWidgetNewShapes(void) {
 }
 
 static void TestDisplayBrightnessClamp(void) {
+    Section(@"TMExtraDimSplit / TMExtraDimCompose");
+    { double h, d;
+      TMExtraDimSplit(0, &h, &d); CheckEqual(@(h), @0.0, @"0 -> matériel 0"); CheckEqual(@(d), @0.0, @"0 -> noir");
+      TMExtraDimSplit(10, &h, &d); CheckEqual(@(d), @0.5, @"10 -> dim 0,5");
+      TMExtraDimSplit(20, &h, &d); CheckEqual(@(d), @1.0, @"20 -> sans gamma");
+      TMExtraDimSplit(100, &h, &d); CheckEqual(@(h), @100.0, @"100 -> matériel 100");
+      CheckEqual(@(TMExtraDimCompose(0, 0.5)), @10.0, @"composition zone basse");
+      CheckEqual(@(TMExtraDimCompose(100, 1.0)), @100.0, @"composition haut"); }
     Section(@"TMClampBrightnessPercent / TMSteppedBrightness — bornes");
     CheckEqual(@(TMClampBrightnessPercent(150)), @100.0, @"au-dessus de 100 -> 100");
     CheckEqual(@(TMClampBrightnessPercent(-10)), @0.0, @"sous 0 -> 0");
