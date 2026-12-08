@@ -923,7 +923,7 @@ section('reset manuel — chaque jauge principale et état vérifié');
   const primary={...weekly,primaryLimit:true};
   check(dashboard('manualResetLine')(primary,openai).includes('2 disponibles'),'nombre OpenAI confirmé');
   checkEqual(dashboard('manualResetLine')({...primary,primaryLimit:false},openai),'','limite OpenAI secondaire exclue');
-  const withExpiry=dashboard('manualResetLine')(primary,{...openai,manualReset:{status:'available',count:2,observedAt:now,credits:[{expiresAt:now+86400*0.5},{title:'Offert',resetType:'codexRateLimits'}]}});
+  const withExpiry=dashboard('manualResetLine')(primary,{...openai,manualReset:{status:'available',count:2,observedAt:now,credits:[{expiresAt:(()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(12,0,0,0);return d.getTime()/1000;})()},{title:'Offert',resetType:'codexRateLimits'}]}});
   check(withExpiry.includes('expire le')&&withExpiry.includes('demain')&&withExpiry.includes('class="soon"'),'expiration proche datée et signalée');
   check(withExpiry.includes('Offert · sans expiration'),'crédit sans expiration jamais daté');
   const claudeReset=dashboard('manualResetLine')(weekly,{...claude,manualReset:{status:'available',scope:'weekly',count:1,observedAt:now,credits:[{title:'Réinitialisation complète',expiresAt:now+18*86400}]}});
@@ -984,6 +984,13 @@ section('sous-quotas scoped — exclus des chiffres agrégés');
   checkEqual(menubar(`mainWeekly([{windowId:'codex-10080',durationMinutes:10080,usedPercent:1},{windowId:'codex_b-10080',durationMinutes:10080,usedPercent:84}])`)?.usedPercent,
              84, 'popover : OpenAI garde le max de ses limites générales');
   check(menubar(`mainWeekly([])`) == null, 'popover : aucune hebdo → rien');
+  const ov = dashboard(`overview(${JSON.stringify({ accounts: [claudeAccount('a', 'Perso', [
+    ...claudeWindows, { windowId: 'five_hour', label: '5 h', durationMinutes: 300, usedPercent: 20, resetsAt: 9999999999 }]) ],
+    history: [], updatedAt: 0 })})`);
+  const ovReset=dashboard(`overview(${JSON.stringify({ accounts: [{...claudeAccount('a', 'Perso', claudeWindows), manualReset:{status:'available',scope:'weekly',count:2,observedAt:Math.floor(Date.now()/1000)}}], history: [], updatedAt: 0 })})`);
+  check(/ov-al-resets[^]*Reset manuel[^]*2 disponibles/.test(ovReset),'vue d’ensemble : resets disponibles sous le compte Claude');
+  check(ov.includes('ov-accounts') && /Fable 46\s%/.test(ov) && /5 h 80\s%/.test(ov) && />63\s%</.test(ov),
+        'vue d’ensemble : liste des comptes avec reste hebdo (63 %), 5 h (80 %) et Fable (46 %)');
 }
 
 // ── Multi-comptes ───────────────────────────────────────────────────────────

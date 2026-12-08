@@ -638,6 +638,7 @@
  "ov.lastReading": "Dernier relevé : {v}",
  "ov.refresh": "Actualiser",
  "ov.refreshing": "Actualisation…",
+ "ov.accountList": "Comptes · reste hebdo, 5 h et Fable",
  "ov.sort": "Trier les comptes",
  "ov.sort.name": "Nom",
  "ov.sort.remaining": "Les plus disponibles",

@@ -303,6 +303,19 @@
   .brightness-value{width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:var(--text);flex:none}
   .display-unavailable{color:var(--muted);font-size:12px;margin-top:2px}
 
+  .ov-accounts{margin-top:16px;background:var(--panel-bg);border:1px solid var(--hair);border-radius:var(--radius);padding:10px 14px 6px}
+  .ov-accounts>header{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:lowercase;margin-bottom:4px}
+  .ov-al-row{display:grid;grid-template-columns:8px minmax(0,200px) minmax(60px,1fr) 78px 78px 46px;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--hair);font-size:12px;font-variant-numeric:tabular-nums}
+  .ov-al-row:first-of-type{border-top:0}
+  .ov-al-row>i{width:8px;height:8px;border-radius:50%;background:var(--provider)}
+  .ov-al-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ov-al-row>small{color:var(--muted);text-align:right;white-space:nowrap}
+  .ov-al-row>b{text-align:right}.ov-al-row>b.warning{color:var(--amber)}.ov-al-row>b.critical{color:var(--danger)}
+  .ov-al-row.off>span,.ov-al-row.off>b{color:var(--muted)}
+  .ov-al-rail{height:6px;border-radius:3px;background:var(--hair-strong);overflow:hidden}.ov-al-rail i{display:block;height:100%;border-radius:3px}
+  .ov-al-resets{grid-column:2/-1;margin-top:-4px}.ov-al-resets .manual-reset{margin-top:2px}
+  .ov-al-mini{display:flex;flex-direction:column;gap:3px;color:var(--muted);text-align:right;white-space:nowrap;font-size:11px}.ov-al-mini .ov-al-rail{height:4px}
+  @media(max-width:720px){.ov-al-row{grid-template-columns:8px minmax(0,1fr) 44px;}.ov-al-row>.ov-al-rail,.ov-al-row>.ov-al-mini{display:none}}
   .sort-row{display:flex;gap:12px;align-items:center;margin:16px 0;flex-wrap:wrap}
   .sort-row select{background:var(--panel-bg-strong);border:1px solid var(--hair-strong);border-radius:var(--radius);padding:8px 12px}
   .notice{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border:1px solid var(--amber);border-radius:var(--radius);background:var(--panel-bg);margin:16px 0;font-size:12px}
@@ -840,11 +853,33 @@ let accountSort='reset';
 function setAccountSort(value){if(['remaining','reset','name'].includes(value)){accountSort=value;render();}}
 function sortedAccounts(accounts,mode=accountSort){return [...accounts].sort(mode==='name'?(a,b)=>String(a.label).localeCompare(String(b.label),I.locale):mode==='reset'?compareByReset:compareByRemaining);}
 function notificationsNotice(data){return data.prefs?.notificationsAuthorized===false?`<aside class="notice"><div><strong>${t('notice.title')}</strong><p>${t('notice.body')}</p></div><button class="button" onclick="send('openNotificationSettings')">${t('notice.open')}</button></aside>`:'';}
+// Liste compacte de tous les comptes, sur le modèle du popover : reste hebdo (jauge + %), reste 5 h
+// et, pour Claude, reste du sous-quota Fable quand le compte en reçoit un.
+function overviewAccounts(data){
+  const rows=PROVIDERS.flatMap(p=>sortedAccounts(accountsOf(data,p.id)));
+  if(!rows.length)return '';
+  const color=u=>u>=95?'var(--danger)':u>=80?'var(--amber)':'var(--provider)';
+  const rail=w=>`<div class="ov-al-rail"><i style="width:${100-used(w)}%;background:${color(used(w))}"></i></div>`;
+  const mini=(label,w)=>w?`<div class="ov-al-mini"><span>${label} ${I.pct(100-used(w))}</span>${rail(w)}</div>`:'<div></div>';
+  const row=account=>{
+    const live=(account.windows||[]).filter(w=>!isCodexSpark(w)&&StatusQuota.isLive(w));
+    const connected=isConnected(account.provider,account);
+    const weekly=connected?StatusQuota.mainWeekly(live.filter(w=>!isScopedWeekly(w)&&!StatusQuota.isFable(w))):null;
+    const session=connected?live.find(StatusQuota.isSession):null;
+    const fable=connected&&account.provider==='claude'?live.find(StatusQuota.isFable):null;
+    const value=used(weekly),level=value===null?'':value>=95?'critical':value>=80?'warning':'';
+    // Resets disponibles : mêmes lignes que sur la carte du compte (hebdo, 5 h Claude, Fable).
+    const lines=[weekly&&manualResetLine(weekly,account),session&&manualResetLine(session,account),fableResetBlock(account)].filter(Boolean);
+    const resets=lines.length?`<div class="ov-al-resets">${lines.join('')}</div>`:'';
+    return `<div class="ov-al-row ${value===null?'off':''}" style="--provider:${providerColor(account.provider)}"><i></i><span title="${esc(account.label)}">${esc(account.label)}</span>${value===null?'<div class="ov-al-rail"></div>':rail(weekly)}${mini('5 h',session)}${mini('Fable',fable)}<b class="${level}">${value===null?'—':I.pct(100-value)}</b>${resets}</div>`;
+  };
+  return `<section class="ov-accounts"><header>${t('ov.accountList')}</header>${rows.map(row).join('')}</section>`;
+}
 function overview(data){
   // Les synthèses par fournisseur et le « compte le plus contraint » ont été retirés : les blocs par
   // compte ci-dessous disent déjà tout, et c'est le volume hebdo par compte qui compte.
   const backoff=data.backoffCount?`<span class="toolbar-warn">⚠ ${t('ov.backoff',{n:data.backoffCount})}</span>`:'';
-  return `<div class="toolbar"><h1>Status</h1>${backoff}<span class="toolbar-meta">${t('ov.lastReading',{v:data.updatedAt?I.date(data.updatedAt,{hour:'2-digit',minute:'2-digit'}):t('ov.waiting')})}</span><button class="button" ${data.refreshing?'disabled':''} onclick="send('refresh')">${data.refreshing?t('ov.refreshing'):t('ov.refresh')}</button></div>${notificationsNotice(data)}<div class="sort-row"><label for="accountSort">${t('ov.sort')}</label><select id="accountSort" onchange="setAccountSort(this.value)">${['remaining','reset','name'].map(v=>`<option value="${v}" ${accountSort===v?'selected':''}>${t('ov.sort.'+v)}</option>`).join('')}</select></div><div class="provider-blocks">${PROVIDERS.map(p=>providerBlock(p,sortedAccounts(accountsOf(data,p.id)),data.history)).join('')}</div>${weeklyChart(data)}`;
+  return `<div class="toolbar"><h1>Status</h1>${backoff}<span class="toolbar-meta">${t('ov.lastReading',{v:data.updatedAt?I.date(data.updatedAt,{hour:'2-digit',minute:'2-digit'}):t('ov.waiting')})}</span><button class="button" ${data.refreshing?'disabled':''} onclick="send('refresh')">${data.refreshing?t('ov.refreshing'):t('ov.refresh')}</button></div>${notificationsNotice(data)}${overviewAccounts(data)}<div class="sort-row"><label for="accountSort">${t('ov.sort')}</label><select id="accountSort" onchange="setAccountSort(this.value)">${['remaining','reset','name'].map(v=>`<option value="${v}" ${accountSort===v?'selected':''}>${t('ov.sort.'+v)}</option>`).join('')}</select></div><div class="provider-blocks">${PROVIDERS.map(p=>providerBlock(p,sortedAccounts(accountsOf(data,p.id)),data.history)).join('')}</div>${weeklyChart(data)}`;
 }
 // Grammaire de menuBarMetric, identique au natif (StatusQuota.h) et au popover.
 function parseMetric(metric){

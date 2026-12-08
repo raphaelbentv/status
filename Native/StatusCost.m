@@ -1,7 +1,7 @@
 #import "StatusCost.h"
 #import "StatusQuota.h"  // TMNumber
 
-NSString *const TMPricesAsOfDate = @"14 novembre 2026";
+NSString *const TMPricesAsOfDate = @"8 décembre 2026";
 const double TMEurPerUsd = 0.92;            // 1 $ ≈ 0,92 € — taux indicatif du 19 juillet 2026
 NSString *const TMFxAsOfDate = @"19 juillet 2026";
 
@@ -95,6 +95,8 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
             @"claude-haiku-5-5":  @[@0.10, @0.50, @0.01,  @0.125,  @0.20],
             @"claude-haiku-4-5":  @[@1.0,  @5.0,  @0.1,   @1.25,   @2.0],
             // OpenAI, contexte court (≤ 272 000 tokens d'entrée) ; au-delà, voir TMPricesForRequest.
+            @"gpt-6.2-astra":    @[@8.0,  @40.0, @0.4,   @0, @0],
+            @"gpt-6.2-sol":      @[@2.0,  @10.0, @0.10,  @0, @0],
             @"gpt-6-astra":       @[@10.0, @50.0, @1.0,   @0, @0],
             @"gpt-6.1-sol":       @[@2.0,  @10.0, @0.10,  @0, @0],
             @"gpt-6.1-terra":     @[@1.0,  @5.0,  @0.05,  @0, @0],
