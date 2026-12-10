@@ -586,6 +586,7 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return NO; }
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    [self.displayManager wakeAllDisplays];  // un écran éteint retrouve aussi son rétroéclairage
     TMRestoreDisplayGamma();
     [self.lidTimer invalidate];
     [self.lidAutoTimer invalidate];
@@ -1491,6 +1492,11 @@ static const double TMBrightnessKeyStepPercent = 6.0;
         return NO;
     }
     if (!target.available || !target.brightnessPercent) return NO;  // écran sans réponse : rien à régler
+    if (target.isOff) {  // écran éteint : F2 le rallume, F1 ne descend pas plus bas
+        if (increase) [target setOff:NO];
+        [self scheduleBrightnessPush];
+        return YES;
+    }
     double next = TMSteppedBrightness(target.brightnessPercent.doubleValue, increase, TMBrightnessKeyStepPercent);
     if (![target setBrightnessPercent:next]) return NO;
     [self scheduleBrightnessPush];
@@ -1579,11 +1585,13 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
     if (!TMDecodeBrightnessKey(event, &increase, &isDown) || !isDown) return;
     TMDisplay *builtin = [self.displayManager builtinDisplay];
     NSNumber *before = builtin.brightnessPercent;
+    BOOL builtinWasOff = builtin.isOff;
     if (![self applyBrightnessStepIncrease:increase]) return;  // cible = interne : macOS a raison de faire
     if (!builtin || !before) return;
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [builtin setBrightnessPercent:before.doubleValue];
+        // Interne éteint : on réaffirme l'extinction au lieu de « rendre » 0 %, ce qui l'effacerait.
+        if (builtinWasOff) [builtin setOff:YES]; else [builtin setBrightnessPercent:before.doubleValue];
         [weakSelf scheduleBrightnessPush];
     });
 }
