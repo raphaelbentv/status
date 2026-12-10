@@ -1783,6 +1783,11 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         if (displayId) [self.displayManager setBrightnessPercent:[body[@"value"] doubleValue] forIdentifier:displayId];
         [self pushData];
     }
+    if ([action isEqualToString:@"toggleDisplayOff"]) {
+        NSString *displayId = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : nil;
+        if (displayId) [self.displayManager toggleOffForIdentifier:displayId];
+        [self pushData];
+    }
     if ([action isEqualToString:@"resizeWidgetPanel"]) {
         NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : self.currentWidgetId;
         [self applyWidgetPanelHeight:[body[@"height"] doubleValue] forWidget:wid];

@@ -1106,7 +1106,8 @@ function displayCard(display){
     return `<div class="display-card"><div class="display-head"><span class="display-name">${esc(display.name)}</span>${badge}</div><div class="display-unavailable">${t('disp.unavailable')}</div></div>`;
   }
   const value=display.brightness??0;
-  return `<div class="display-card"><div class="display-head"><span class="display-name">${esc(display.name)}</span>${badge}</div><div class="brightness-row"><input type="range" class="brightness-slider" min="0" max="100" value="${value}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${display.id}',value:Number(this.value)})"><span class="brightness-value">${I.pct(value)}</span></div></div>`;
+  const power=display.kind==='keyboard'?'':`<button class="button ${display.off?'on':''}" onclick="send('toggleDisplayOff',{id:'${display.id}'})">${display.off?t('disp.turnOn'):t('disp.turnOff')}</button>`;
+  return `<div class="display-card"><div class="display-head"><span class="display-name">${esc(display.name)}</span>${badge}</div><div class="brightness-row"><input type="range" class="brightness-slider" min="0" max="100" value="${value}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${display.id}',value:Number(this.value)})"><span class="brightness-value">${I.pct(value)}</span>${power}</div></div>`;
 }
 function displaysView(data){
   const displays=data.displays||[];

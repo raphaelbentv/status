@@ -82,6 +82,11 @@ BOOL TMDDCParseVCPReply(NSData *reply, uint8_t expectedVCPCode, uint16_t *outCur
 // (pas de relecture DDC systématique — coûteuse sur le bus I2C).
 @property (readonly, nullable) NSNumber *brightnessPercent;
 - (BOOL)setBrightnessPercent:(double)percent;
+// Extinction : rétroéclairage au minimum matériel ET table gamma au noir, quelle que soit l'option
+// de gradation logicielle. La luminosité d'avant est mémorisée et rendue à la sortie. Bouger le
+// curseur (ou F1/F2) sort aussi de l'extinction.
+@property (readonly, getter=isOff) BOOL off;
+- (BOOL)setOff:(BOOL)off;
 // Relit la luminosité réelle depuis le matériel et met `brightnessPercent` à jour. Sert à
 // refléter un changement venu d'ailleurs (touches F1/F2 pour l'écran interne, que macOS pilote
 // lui-même) sans réécrire — donc sans double-piloter.
@@ -106,11 +111,13 @@ extern NSString *const TMKeyboardBacklightIdentifier;  // id du clavier dans `sn
 - (void)rescan;
 @property (readonly) NSArray<TMDisplay *> *displays;
 @property (readonly) TMKeyboardBacklight *keyboard;
-// [{ id, name, kind, available, brightness }] — sérialisable en JSON tel quel. `kind` vaut
+// [{ id, name, kind, available, brightness, off }] — sérialisable en JSON tel quel. `kind` vaut
 // "builtin", "external" ou "keyboard" (le rétroéclairage du clavier, en dernier).
 - (NSArray<NSDictionary *> *)snapshot;
 // Règle un écran ou le clavier (TMKeyboardBacklightIdentifier) — cible des curseurs.
 - (BOOL)setBrightnessPercent:(double)percent forIdentifier:(NSString *)identifier;
+// Bascule l'extinction d'un écran (pas du clavier). NO si l'écran est inconnu ou sans réponse.
+- (BOOL)toggleOffForIdentifier:(NSString *)identifier;
 - (nullable TMDisplay *)displayWithIdentifier:(NSString *)identifier;
 // Touche clavier physique : elle ne règle QUE l'écran survolé par la souris (voir
 // displayUnderMouse) — comme les curseurs, un écran à la fois. Reste ici le pas appliqué à tous

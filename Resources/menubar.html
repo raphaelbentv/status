@@ -109,6 +109,9 @@
   .b-slider{flex:1;-webkit-appearance:none;appearance:none;height:10px;background:rgba(255,255,255,.04);border:1px solid var(--hair);cursor:pointer}
   .b-slider::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:15px;background:var(--blue);border:1px solid var(--hair-strong);cursor:pointer}
   .b-value{font-size:12px;color:var(--text);width:28px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+  /* Extinction d'un écran (rétroéclairage au minimum + image au noir). Rouge quand l'écran est éteint. */
+  .b-off{flex:none;width:22px;height:20px;border:1px solid var(--hair);border-radius:var(--radius);background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:0}
+  .b-off.is-off{border-color:var(--danger);color:var(--danger)}
 
   .provider-picker{width:100%;padding:7px 6px;margin:8px 0 4px;background:var(--panel-bg-strong);color:var(--text);border:1px solid var(--hair-strong);border-radius:var(--radius);font:inherit;font-size:12px}
   .primary-rail{margin-top:10px}.rail{height:12px;border-radius:3px}.rail i{background:var(--provider)}
@@ -422,7 +425,7 @@ function brightnessRow(displays){
   // Un glyphe ☀ ouvre la section : le curseur se lit alors comme « luminosité », pas comme une
   // jauge quelconque. Interne et externes (dont les écrans Apple) apparaissent chacun sur sa ligne,
   // puis le rétroéclairage du clavier (kind « keyboard »), signalé par ⌨ au lieu de ☀.
-  return pilotable.map(d=>`<div class="b-row"><span class="b-sun" title="${d.kind==='keyboard'?t('menu.backlight'):t('disp.brightness')} — ${esc(d.name)}">${d.kind==='keyboard'?'⌨':'☀'}</span><span class="b-label" title="${esc(d.name)}">${esc(d.name)}</span><input type="range" class="b-slider" min="0" max="100" value="${d.brightness??0}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${d.id}',value:Number(this.value)})"><span class="b-value">${I.pct(d.brightness??0)}</span></div>`).join('');
+  return pilotable.map(d=>`<div class="b-row"><span class="b-sun" title="${d.kind==='keyboard'?t('menu.backlight'):t('disp.brightness')} — ${esc(d.name)}">${d.kind==='keyboard'?'⌨':'☀'}</span><span class="b-label" title="${esc(d.name)}">${esc(d.name)}</span><input type="range" class="b-slider" min="0" max="100" value="${d.brightness??0}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${d.id}',value:Number(this.value)})"><span class="b-value">${I.pct(d.brightness??0)}</span>${d.kind==='keyboard'?'':`<button class="b-off ${d.off?'is-off':''}" title="${d.off?t('disp.turnOn'):t('disp.turnOff')} — ${esc(d.name)}" onclick="send('toggleDisplayOff',{id:'${d.id}'})">⏻</button>`}</div>`).join('');
 }
 // Grammaire de menuBarMetric, identique à celle du natif (voir StatusQuota.h) :
 //   "lowest" | "<provider>:<kind>" (agrégat) | "acct:<provider>:<accountId>:<kind>" (épinglé).

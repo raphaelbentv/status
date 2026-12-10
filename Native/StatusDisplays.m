@@ -40,12 +40,36 @@ BOOL TMExtraDimmingEnabled(void) {
     return value ? [value boolValue] : YES;
 }
 
-void TMRestoreDisplayGamma(void) { CGDisplayRestoreColorSyncSettings(); }
+static NSMutableDictionary<NSNumber *, NSNumber *> *TMActiveDims(void);
+void TMRestoreDisplayGamma(void) {
+    NSMutableDictionary *dims = TMActiveDims();
+    @synchronized (dims) { [dims removeAllObjects]; }
+    CGDisplayRestoreColorSyncSettings();
+}
 
-static void TMApplyGamma(CGDirectDisplayID display, double factor) {
-    if (factor >= 1.0) { CGDisplayRestoreColorSyncSettings(); return; }  // restaure tous les écrans : l'état gamma est global
+static void TMSetGammaFactor(CGDirectDisplayID display, double factor) {
     CGGammaValue f = (CGGammaValue)MAX(factor, 0.0);
     CGSetDisplayTransferByFormula(display, 0, f, 1, 0, f, 1, 0, f, 1);
+}
+
+// Gradations en cours par écran (id CoreGraphics -> facteur < 1). La restauration ColorSync est
+// globale : sans ce registre, rendre la gamma d'un écran rallumerait un autre écran éteint ou
+// assombri.
+static NSMutableDictionary<NSNumber *, NSNumber *> *TMActiveDims(void) {
+    static NSMutableDictionary *dims;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ dims = [NSMutableDictionary new]; });
+    return dims;
+}
+
+static void TMApplyGamma(CGDirectDisplayID display, double factor) {
+    NSMutableDictionary *dims = TMActiveDims();
+    @synchronized (dims) {
+        if (factor < 1.0) { dims[@(display)] = @(factor); TMSetGammaFactor(display, factor); return; }
+        [dims removeObjectForKey:@(display)];
+        CGDisplayRestoreColorSyncSettings();  // restaure tous les écrans : l'état gamma est global
+        for (NSNumber *other in dims) TMSetGammaFactor(other.unsignedIntValue, [dims[other] doubleValue]);
+    }
 }
 
 NSInteger TMPercentFromVCPValue(uint16_t current, uint16_t maximum) {
@@ -197,6 +221,8 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
 // sous la souris, mais rien à l'extérieur n'a à connaître ce détail de plomberie.
 @interface TMDisplay ()
 @property (readonly) CGDirectDisplayID displayID;
+// Reprend l'extinction d'un contrôleur précédent du même écran (rescan) et remet le noir gamma.
+- (void)adoptOffStateFrom:(TMDisplay *)previous;
 @end
 
 @implementation TMDisplay {
@@ -208,6 +234,7 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
     BOOL _useDisplayServices; // méthode retenue : DisplayServices (Apple) plutôt que DDC/CI (tiers)
     double _dimFactor;       // gradation gamma appliquée (1 = aucune)
     BOOL _ddcWriteOnly;      // DDC pilotable en écriture mais illisible : on n'exige pas la lecture
+    NSNumber *_offRestorePercent; // non nil = écran éteint ; luminosité à rendre au rallumage
 }
 
 - (instancetype)initWithDisplayID:(CGDirectDisplayID)displayID
@@ -237,11 +264,57 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
 // sur le thread principal : l'état d'un écran est donc lu et écrit sous son propre verrou.
 - (nullable NSNumber *)brightnessPercent { @synchronized (self) { return _brightnessPercent; } }
 - (BOOL)available { @synchronized (self) { return _available; } }
+- (BOOL)isOff { @synchronized (self) { return _offRestorePercent != nil; } }
+
+- (void)adoptOffStateFrom:(TMDisplay *)previous {
+    NSNumber *restore;
+    @synchronized (previous) { restore = previous->_offRestorePercent; }
+    if (!restore) return;
+    @synchronized (self) {
+        _offRestorePercent = restore;
+        _dimFactor = 0;
+        _brightnessPercent = @0;
+        TMApplyGamma(_displayID, 0);
+    }
+}
+
+- (BOOL)setOff:(BOOL)off {
+    @synchronized (self) {
+        if (!_available) return NO;
+        if (!off) {
+            NSNumber *restore = _offRestorePercent;
+            if (!restore) return YES;
+            _offRestorePercent = nil;
+            _dimFactor = 0;  // force la réécriture de la table gamma par le réglage qui suit
+            return [self lockedSetBrightnessPercent:restore.doubleValue];
+        }
+        if (_offRestorePercent) return YES;
+        // Une luminosité nulle rallumerait au noir : on rend alors un niveau lisible.
+        NSNumber *previous = _brightnessPercent.doubleValue > 0 ? _brightnessPercent : @50;
+        BOOL ok;
+        if (_useDisplayServices) {
+            ok = TMDisplayServicesSet && TMDisplayServicesSet(_displayID, 0.0f) == 0;
+        } else {
+            ok = _avService && TMIOAVServiceWriteI2C && _ddcMaximum != 0;
+            if (ok) {
+                NSData *request = TMDDCSetVCPRequest(TMDDCBrightnessVCPCode, 0);
+                for (int i = 0; i < 2; i++) { usleep(10000); TMIOAVServiceWriteI2C(_avService, 0x37, TMDDCInputAddress, (void *)request.bytes, (uint32_t)request.length); }
+            }
+        }
+        // Même si le rétroéclairage n'a pas répondu, le noir gamma suffit à couper l'image.
+        _dimFactor = 0;
+        TMApplyGamma(_displayID, 0);
+        _offRestorePercent = previous;
+        _brightnessPercent = @0;
+        return YES;
+    }
+}
 
 - (void)syncFromHardware { @synchronized (self) { [self lockedSyncFromHardware]; } }
 
 - (void)lockedSyncFromHardware {
     TMLoadPrivateDisplaySymbols();
+    if (_offRestorePercent) return;  // éteint : ne rien relire ni restaurer, l'écran doit rester noir
 
     // 1) DisplayServices d'abord, pour TOUT écran. C'est le canal de l'écran interne — mais aussi
     //    des écrans Apple externes (Studio Display, Pro Display XDR), qui NE parlent PAS DDC/CI :
@@ -297,6 +370,10 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
 
 - (BOOL)lockedSetBrightnessPercent:(double)percent {
     double clamped = TMClampBrightnessPercent(percent);
+    if (_offRestorePercent) {  // un réglage explicite rallume l'écran
+        _offRestorePercent = nil;
+        if (_dimFactor < 1.0) { _dimFactor = 1.0; TMApplyGamma(_displayID, 1.0); }
+    }
     if (_useDisplayServices) {
         if (!TMDisplayServicesSet) return NO;
         double hardware = clamped, dim = 1.0;
@@ -421,6 +498,8 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
                                                               name:TMDisplayName(ids[i], builtin)
                                                         identifier:TMDisplayIdentifier(ids[i], builtin)
                                                          avService:avService];
+        TMDisplay *previous = [self displayWithIdentifier:display.identifier];
+        if (previous) [display adoptOffStateFrom:previous];
         [displays addObject:display];
     }
     // Les services non appariés (plus de ports détectés que d'écrans actifs) restent inutilisés :
@@ -441,6 +520,7 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
             @"kind": display.kind == TMDisplayKindBuiltin ? @"builtin" : @"external",
             @"available": @(display.available),
             @"brightness": display.brightnessPercent ?: [NSNull null],
+            @"off": @(display.isOff),
         }];
     }
     // Le rétroéclairage du clavier suit les écrans, sous la même forme : les deux surfaces web lui
@@ -462,6 +542,11 @@ static NSArray<NSValue *> *TMCopyExternalAVServiceHandles(void) {
     if ([identifier isEqualToString:TMKeyboardBacklightIdentifier]) return [self.keyboard setBrightnessPercent:percent];
     TMDisplay *display = [self displayWithIdentifier:identifier];
     return display ? [display setBrightnessPercent:percent] : NO;
+}
+
+- (BOOL)toggleOffForIdentifier:(NSString *)identifier {
+    TMDisplay *display = [self displayWithIdentifier:identifier];
+    return display ? [display setOff:!display.isOff] : NO;
 }
 
 - (nullable TMDisplay *)displayWithIdentifier:(NSString *)identifier {

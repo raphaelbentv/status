@@ -303,6 +303,8 @@
  "disp.keyboard": "Clavier",
  "disp.none": "Aucun écran détecté.",
  "disp.unavailable": "DDC/CI indisponible — ce moniteur ne répond pas au pilotage de luminosité.",
+ "disp.turnOff": "Éteindre",
+ "disp.turnOn": "Rallumer",
  "e.claude.install": "Installez Claude Code, puis cliquez à nouveau sur Se connecter.",
  "e.claude.logoutFail": "Suivi arrêté. La déconnexion Claude Code a échoué ; réessayez avant de retirer le compte.",
  "e.claude.mismatch": "Ce compte Claude ne correspond pas au profil suivi. Connectez le bon compte, puis validez.",

@@ -303,6 +303,8 @@
  "disp.keyboard": "Keyboard",
  "disp.none": "No display detected.",
  "disp.unavailable": "DDC/CI unavailable — this monitor doesn’t respond to brightness control.",
+ "disp.turnOff": "Turn off",
+ "disp.turnOn": "Turn on",
  "e.claude.install": "Install Claude Code, then click Sign in again.",
  "e.claude.logoutFail": "Tracking stopped. Claude Code sign-out failed; try again before removing the account.",
  "e.claude.mismatch": "This Claude account doesn’t match the tracked profile. Sign in with the right account, then validate.",

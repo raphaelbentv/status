@@ -303,6 +303,8 @@
  "disp.keyboard": "Tastiera",
  "disp.none": "Nessuno schermo rilevato.",
  "disp.unavailable": "DDC/CI non disponibile — questo monitor non supporta il controllo della luminosità.",
+ "disp.turnOff": "Spegni",
+ "disp.turnOn": "Riaccendi",
  "e.claude.install": "Installare Claude Code, poi fare di nuovo clic su Accedi.",
  "e.claude.logoutFail": "Monitoraggio interrotto. La disconnessione di Claude Code non è riuscita; riprovare prima di rimuovere l’account.",
  "e.claude.mismatch": "Questo account Claude non corrisponde al profilo monitorato. Collegare l’account corretto, poi convalidare.",

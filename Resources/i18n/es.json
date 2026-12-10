@@ -303,6 +303,8 @@
  "disp.keyboard": "Teclado",
  "disp.none": "Ninguna pantalla detectada.",
  "disp.unavailable": "DDC/CI no disponible: este monitor no responde al control de brillo.",
+ "disp.turnOff": "Apagar",
+ "disp.turnOn": "Encender",
  "e.claude.install": "Instale Claude Code y vuelva a hacer clic en Iniciar sesión.",
  "e.claude.logoutFail": "Seguimiento detenido. No se pudo cerrar la sesión de Claude Code; vuelva a intentarlo antes de quitar la cuenta.",
  "e.claude.mismatch": "Esta cuenta de Claude no coincide con el perfil seguido. Conecte la cuenta correcta y valide.",
