@@ -2677,6 +2677,36 @@ static void TestPriceTable(void) {
     Check(astraRow[@"cost"] && [astraRow[@"unpricedTokens"] doubleValue] == 101000,
           @"astra : requête standard chiffrée, requête Ultrafast comptée à part");
     [NSFileManager.defaultManager removeItemAtPath:ultraLog error:nil];
+
+    Section(@"Continuité — sessions Codex compressées, déplacées ou effacées");
+    CheckEqual(TMLogKey(@"/h/.codex/sessions/2026/12/08/rollout-2026-12-08T10-00-00-abc.jsonl", @"codex"),
+               TMLogKey(@"/h/.codex/archived_sessions/rollout-2026-12-08T10-00-00-abc.jsonl.zst", @"codex"),
+               @"une session Codex garde sa clé, déplacée puis compressée");
+    CheckEqual(TMLogKey(@"/h/.claude/projects/p/s.jsonl", @"claude"), @"/h/.claude/projects/p/s.jsonl", @"Claude : clé = chemin");
+
+    NSTimeInterval now = 1797000000;
+    NSDictionary *recent = @{ @"provider": @"codex", @"fp": @"x", @"buckets": @{ [NSString stringWithFormat:@"%.0f", now - 10 * 86400]: @{ @"gpt-6.2-sol": @{ @"tokens": @10, @"cost": @1 } } } };
+    NSDictionary *stale = @{ @"provider": @"codex", @"fp": @"y", @"buckets": @{ [NSString stringWithFormat:@"%.0f", now - 40 * 86400]: @{ @"gpt-6.2-sol": @{ @"tokens": @10, @"cost": @1 } } } };
+    NSDictionary *fresh = @{ @"provider": @"codex", @"fp": @"z", @"buckets": @{} };
+    NSDictionary *kept = TMRetainUnreadLogs(@{ @"codex:b.jsonl": fresh },
+        @{ @"/h/.codex/sessions/a.jsonl": recent, @"codex:b.jsonl": recent, @"codex:c.jsonl": stale }, now);
+    CheckEqual(kept[@"codex:a.jsonl"], recent, @"journal disparu ou illisible : coûts conservés (ancienne clé par chemin ramenée)");
+    CheckEqual(kept[@"codex:b.jsonl"], fresh, @"journal relu : remplace sa version mémorisée");
+    Check(kept[@"codex:c.jsonl"] == nil, @"journal disparu hors des 31 jours : oublié");
+
+    NSString *zstd = [NSFileManager.defaultManager isExecutableFileAtPath:@"/opt/homebrew/bin/zstd"] ? @"/opt/homebrew/bin/zstd"
+                   : [NSFileManager.defaultManager isExecutableFileAtPath:@"/usr/local/bin/zstd"] ? @"/usr/local/bin/zstd" : nil;
+    if (zstd) {
+        NSString *plain = writeLog(@"status-cost-codex-zst.jsonl", @[
+            codexSettings(@"gpt-6.2-sol", @"priority"),
+            codexCount(@"2026-11-14T10:05:00.000Z", @[@100000, @50000, @1000], @[@100000, @50000, @1000])]);
+        NSTask *task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:zstd] arguments:@[@"-qf", plain] error:nil terminationHandler:nil];
+        [task waitUntilExit];
+        NSString *packed = [plain stringByAppendingString:@".zst"];
+        CheckEqual(TMScanCodexLogFile(packed), TMScanCodexLogFile(plain), @"session .zst : mêmes coûts que le .jsonl d'origine");
+        [NSFileManager.defaultManager removeItemAtPath:plain error:nil];
+        [NSFileManager.defaultManager removeItemAtPath:packed error:nil];
+    }
 }
 
 static void TestParseClaudeLine(void) {

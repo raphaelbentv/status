@@ -278,7 +278,7 @@ NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInte
 
 #pragma mark - Balayage incrémental (I/O)
 
-static void TMEnumerateMatchingLines(NSString *path, const char *marker, void (^block)(NSDictionary *line));
+static void TMEnumerateMatchingLinesInData(NSData *data, const char *marker, void (^block)(NSDictionary *line));
 static NSTimeInterval TMParseISO(NSString *ts);
 
 static NSString *TMCostCachePath(void) {
@@ -339,7 +339,7 @@ static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *mod
 // d'outil) et répète sur chacune l'usage de la réponse entière : une même réponse (message.id +
 // requestId) apparaît donc deux fois ou plus. Chaque réponse n'est comptée qu'une fois, avec son
 // relevé le plus complet (la sortie grossit pendant le flux).
-NSDictionary *TMScanClaudeLogFile(NSString *path) {
+static NSDictionary *TMScanClaudeLogData(NSData *data) {
     NSMutableDictionary *buckets = [NSMutableDictionary dictionary];
     // clé → [tokens, modèle, instant, rapide, itérations annexes]
     NSMutableDictionary<NSString *, NSArray *> *responses = [NSMutableDictionary dictionary];
@@ -350,7 +350,7 @@ NSDictionary *TMScanClaudeLogFile(NSString *path) {
             TMAccumulate(buckets, et, [extra[@"model"] length] ? extra[@"model"] : nil, TMCostProviderClaude, epoch, TMServiceTierStandard);
         }
     };
-    TMEnumerateMatchingLines(path, "\"usage\"", ^(NSDictionary *line) {
+    TMEnumerateMatchingLinesInData(data, "\"usage\"", ^(NSDictionary *line) {
         TMTokens t; NSString *model = nil;
         if (!TMParseClaudeUsageLine(line, &t, &model)) return;
         NSString *ts = [line[@"timestamp"] isKindOfClass:NSString.class] ? line[@"timestamp"] : nil;
@@ -384,6 +384,8 @@ NSDictionary *TMScanClaudeLogFile(NSString *path) {
     return @{ @"buckets": buckets };
 }
 
+NSDictionary *TMScanClaudeLogFile(NSString *path) { return TMScanClaudeLogData(TMReadLogData(path)); }
+
 TMServiceTier TMServiceTierFromCodex(NSString *serviceTier) {
     if ([serviceTier isEqual:@"ultrafast"]) return TMServiceTierUltrafast;
     if ([serviceTier isEqual:@"priority"] || [serviceTier isEqual:@"fast"]) return TMServiceTierFast;
@@ -408,8 +410,7 @@ static TMTokens TMCodexTokens(NSDictionary *usage) {
 // et le tarif dépend de la taille de chaque requête. Vérifié sur les journaux réels : la somme des
 // last_token_usage est égale au dernier total. Un événement répété (même total) n'est pas recompté.
 // Balayage octets à deux marqueurs, pour ne parser que les lignes portant un modèle ou un total.
-NSDictionary *TMScanCodexLogFile(NSString *path) {
-    NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+static NSDictionary *TMScanCodexLogData(NSData *data) {
     NSMutableDictionary *buckets = [NSMutableDictionary dictionary];
     if (!data.length) return @{ @"buckets": buckets };
     const char *bytes = data.bytes; NSUInteger len = data.length, start = 0;
@@ -452,6 +453,8 @@ NSDictionary *TMScanCodexLogFile(NSString *path) {
     return @{ @"buckets": buckets };
 }
 
+NSDictionary *TMScanCodexLogFile(NSString *path) { return TMScanCodexLogData(TMReadLogData(path)); }
+
 // La fenêtre la plus longue affichée est de 30 jours (totaux 8 j et 30 j de la vue Volumes) : les
 // sessions plus anciennes ne peuvent contribuer à aucun coût affiché. On les ignore — c'est ce qui
 // garde le balayage à froid tenable. Un jour de marge couvre les journaux écrits en fin de fenêtre.
@@ -462,7 +465,7 @@ static NSArray<NSString *> *TMLogFiles(NSString *root) {
     NSDirectoryEnumerator *e = [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:root]
         includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 errorHandler:nil];
     for (NSURL *url in e) {
-        if (![url.pathExtension isEqualToString:@"jsonl"]) continue;
+        if (![url.path hasSuffix:@".jsonl"] && ![url.path hasSuffix:@".jsonl.zst"]) continue;
         NSDate *mtime = nil;
         [url getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
         if (mtime && [mtime compare:cutoff] == NSOrderedAscending) continue;  // trop vieux
@@ -474,8 +477,29 @@ static NSArray<NSString *> *TMLogFiles(NSString *root) {
 // Itère les lignes d'un fichier au niveau des octets, sans allouer une NSString par ligne. Seules
 // les lignes dont les octets bruts contiennent `marker` sont converties et remises au bloc — le
 // reste (l'écrasante majorité) ne coûte qu'un balayage mémoire.
-static void TMEnumerateMatchingLines(NSString *path, const char *marker, void (^block)(NSDictionary *line)) {
-    NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+// Contenu d'un journal. Codex compresse en .jsonl.zst les sessions de plus d'une semaine environ ;
+// macOS n'a pas de décodeur zstd, on passe donc par l'outil `zstd` s'il est installé. nil si le
+// fichier est illisible (zst sans outil, décompression en échec) : l'appelant garde alors ce qu'il
+// en avait déjà tiré plutôt que de le remplacer par du vide.
+NSData *TMReadLogData(NSString *path) {
+    if (![path hasSuffix:@".zst"]) return [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+    NSString *tool = nil;
+    for (NSString *candidate in @[@"/opt/homebrew/bin/zstd", @"/usr/local/bin/zstd", @"/usr/bin/zstd"])
+        if ([NSFileManager.defaultManager isExecutableFileAtPath:candidate]) { tool = candidate; break; }
+    if (!tool) return nil;
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:tool];
+    task.arguments = @[@"-dcq", @"--", path];
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if (![task launchAndReturnError:nil]) return nil;
+    NSData *out = [pipe.fileHandleForReading readDataToEndOfFile];  // avant l'attente : pas de blocage sur un tube plein
+    [task waitUntilExit];
+    return task.terminationStatus == 0 ? out : nil;
+}
+
+static void TMEnumerateMatchingLinesInData(NSData *data, const char *marker, void (^block)(NSDictionary *line)) {
     if (!data.length) return;
     const char *bytes = data.bytes;
     NSUInteger len = data.length, markerLen = strlen(marker), start = 0;
@@ -517,18 +541,50 @@ static void TMMergeBuckets(NSMutableDictionary *dst, NSDictionary *src) {
 }
 
 // Version du format de token-usage.json. v3 : coûts recalculés avec le cache 1 h à 2× et sans
-// double-comptage du reasoning Codex. Un cache d'une autre version est ignoré (rescan complet),
-// pas migré — les coûts mémorisés d'une version antérieure seraient faux.
+// double-comptage du reasoning Codex. Un cache d'une autre version est rescanné, pas migré — les
+// coûts mémorisés d'une version antérieure seraient faux. Seuls les journaux disparus ou devenus
+// illisibles gardent leurs coûts mémorisés, faute de pouvoir être relus.
 // v4 : rescanner aussi les anciens fichiers pour valoriser les tokens Astra déjà enregistrés.
 // v5 : réponses Claude dédoublonnées, Codex chiffré requête par requête, tarifs de novembre 2026.
-static NSInteger const TMCostCacheVersion = 6;  // 6 : tarifs du 20/12/2026, palier Ultrafast
+// v6 : tarifs du 20/12/2026, palier Ultrafast, conseiller. v7 : clé stable par session.
+static NSInteger const TMCostCacheVersion = 7;
+
+NSString *TMLogKey(NSString *path, NSString *provider) {
+    // Codex déplace une session de sessions/ vers archived_sessions/ et la compresse en .zst : c'est
+    // la même session, identifiée par son nom (rollout-<date>-<uuid>). Claude Code ne déplace rien.
+    if (![provider isEqualToString:@"codex"]) return path;
+    NSString *name = path.lastPathComponent;
+    if ([name hasSuffix:@".zst"]) name = [name substringToIndex:name.length - 4];
+    return [@"codex:" stringByAppendingString:name];
+}
+
+// Garde-t-on encore les coûts mémorisés d'un journal qu'on ne peut plus lire ? Oui tant qu'une de
+// ses heures tombe dans la fenêtre la plus longue affichée.
+static BOOL TMBucketsAreRecent(NSDictionary *buckets, NSTimeInterval now) {
+    if (![buckets isKindOfClass:NSDictionary.class]) return NO;
+    for (NSString *hour in buckets) if (hour.doubleValue >= now - TMCostMaxAge) return YES;
+    return NO;
+}
+
+NSDictionary *TMRetainUnreadLogs(NSDictionary *scanned, NSDictionary *cached, NSTimeInterval now) {
+    NSMutableDictionary *files = [scanned mutableCopy];
+    for (NSString *cacheKey in cached) {
+        NSDictionary *entry = cached[cacheKey];
+        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"provider"] isKindOfClass:NSString.class]) continue;
+        // Les caches antérieurs à la v7 sont indexés par chemin : on les ramène à la clé stable.
+        NSString *key = TMLogKey(cacheKey, entry[@"provider"]);
+        if (files[key] || !TMBucketsAreRecent(entry[@"buckets"], now)) continue;
+        files[key] = entry;
+    }
+    return files;
+}
 
 NSDictionary *TMScanTerminalCosts(void) {
     NSDictionary *cache = [NSJSONSerialization JSONObjectWithData:
         [NSData dataWithContentsOfFile:TMCostCachePath()] ?: [NSData data] options:0 error:nil];
     BOOL versionOK = [cache[@"version"] isKindOfClass:NSNumber.class] && [cache[@"version"] integerValue] == TMCostCacheVersion;
-    NSDictionary *cachedFiles = (versionOK && [cache[@"files"] isKindOfClass:NSDictionary.class]) ? cache[@"files"] : @{};
-    NSMutableDictionary *files = [NSMutableDictionary dictionary];  // path -> {fp, provider, buckets}
+    NSDictionary *cachedFiles = [cache[@"files"] isKindOfClass:NSDictionary.class] ? cache[@"files"] : @{};
+    NSMutableDictionary *files = [NSMutableDictionary dictionary];  // clé stable -> {fp, provider, path, buckets}
 
     NSString *home = NSHomeDirectory();
     NSArray *sources = @[
@@ -539,22 +595,29 @@ NSDictionary *TMScanTerminalCosts(void) {
     for (NSArray *source in sources) {
         NSString *root = source[0], *provider = source[1];
         for (NSString *path in TMLogFiles(root)) {
+            NSString *key = TMLogKey(path, provider);
+            // Une session présente sous deux formes (le temps de la compression) : la non compressée prime.
+            if (files[key] && [path hasSuffix:@".zst"]) continue;
             NSString *fp = TMFileFingerprint(path);
-            NSDictionary *prev = cachedFiles[path];
-            if ([prev[@"fp"] isEqualToString:fp]) { files[path] = prev; continue; }  // inchangé : réutilisé
-            NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogFile(path) : TMScanCodexLogFile(path);
-            files[path] = @{ @"fp": fp, @"provider": provider, @"buckets": parsed[@"buckets"] };
+            NSDictionary *prev = cachedFiles[key];
+            if (versionOK && [prev[@"fp"] isEqualToString:fp] && [prev[@"path"] isEqualToString:path]) { files[key] = prev; continue; }
+            NSData *data = TMReadLogData(path);
+            if (!data) continue;  // illisible : ses coûts mémorisés seront conservés plus bas
+            NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogData(data) : TMScanCodexLogData(data);
+            files[key] = @{ @"fp": fp, @"provider": provider, @"path": path, @"buckets": parsed[@"buckets"] };
         }
     }
+    // Journal disparu (effacé, nettoyé) ou devenu illisible : ses coûts restent comptés tant qu'ils
+    // tombent dans la fenêtre affichée. Sans quoi le total baisserait à chaque compression ou ménage.
+    NSDictionary *kept = TMRetainUnreadLogs(files, cachedFiles, NSDate.date.timeIntervalSince1970);
 
-    // Agrège par fournisseur. Les fichiers disparus du disque sortent naturellement (absents de `files`).
     NSMutableDictionary *claudeBuckets = [NSMutableDictionary dictionary], *codexBuckets = [NSMutableDictionary dictionary];
-    for (NSDictionary *entry in files.allValues) {
+    for (NSDictionary *entry in kept.allValues) {
         BOOL isClaude = [entry[@"provider"] isEqualToString:@"claude"];
         TMMergeBuckets(isClaude ? claudeBuckets : codexBuckets, entry[@"buckets"]);
     }
 
-    NSData *out = [NSJSONSerialization dataWithJSONObject:@{ @"version": @(TMCostCacheVersion), @"files": files } options:0 error:nil];
+    NSData *out = [NSJSONSerialization dataWithJSONObject:@{ @"version": @(TMCostCacheVersion), @"files": kept } options:0 error:nil];
     [out writeToFile:TMCostCachePath() atomically:YES];
 
     return @{ @"claude": @{ @"buckets": claudeBuckets },

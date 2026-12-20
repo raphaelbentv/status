@@ -91,6 +91,19 @@ NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInte
 // Retourne @{ @"claude": @{ @"buckets": {...} }, @"codex": {...} } au format nid ci-dessus.
 NSDictionary *TMScanTerminalCosts(void);
 
+// Contenu brut d'un journal : .jsonl lu directement, .jsonl.zst (sessions Codex compressées)
+// décompressé par l'outil `zstd` s'il est installé. nil si illisible.
+NSData * _Nullable TMReadLogData(NSString *path);
+
+// Clé stable d'un journal dans le cache : le chemin pour Claude ; pour Codex, le nom de la session
+// sans .zst, pour qu'une session déplacée vers archived_sessions ou compressée reste la même.
+NSString *TMLogKey(NSString *path, NSString *provider);
+
+// Ajoute aux journaux lus (`scanned`, clé stable → entrée) ceux du cache qu'on n'a pas pu relire
+// (disparus, compressés sans outil), tant qu'une de leurs heures tombe dans les 31 derniers jours.
+// Pure. Un journal relu remplace toujours sa version mémorisée.
+NSDictionary *TMRetainUnreadLogs(NSDictionary *scanned, NSDictionary *cached, NSTimeInterval now);
+
 // Export CSV (lecture seule). `sources` : liste de @{ provider, account, source, buckets } (tranches
 // horaires, comme ci-dessus) ou @{ …, daily } (jour UTC → dollars, comptes API). Retourne une ligne
 // par source et par semaine ISO (UTC) entre sa première et sa dernière semaine chiffrées — les
