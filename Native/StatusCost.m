@@ -31,14 +31,16 @@ BOOL TMParseClaudeUsageLine(NSDictionary *line, TMTokens *outTokens, NSString **
     NSDictionary *cc = [usage[@"cache_creation"] isKindOfClass:NSDictionary.class] ? usage[@"cache_creation"] : nil;
     NSArray *iterations = [usage[@"iterations"] isKindOfClass:NSArray.class] ? usage[@"iterations"] : nil;
     double write5m = 0, write1h = 0;
-    if (iterations.count) {
-        for (NSDictionary *it in iterations) {
-            if (![it isKindOfClass:NSDictionary.class] || ![it[@"type"] isEqual:@"message"]) continue;
-            NSDictionary *icc = [it[@"cache_creation"] isKindOfClass:NSDictionary.class] ? it[@"cache_creation"] : nil;
-            write5m += TMNumber(icc[@"ephemeral_5m_input_tokens"]);
-            write1h += TMNumber(icc[@"ephemeral_1h_input_tokens"]);
-        }
-    } else if (cc) {
+    BOOL detailed = iterations.count > 0;  // chaque itération `message` porte-t-elle son détail ?
+    for (NSDictionary *it in iterations) {
+        if (![it isKindOfClass:NSDictionary.class] || ![it[@"type"] isEqual:@"message"]) continue;
+        NSDictionary *icc = [it[@"cache_creation"] isKindOfClass:NSDictionary.class] ? it[@"cache_creation"] : nil;
+        if (!icc && TMNumber(it[@"cache_creation_input_tokens"]) > 0) { detailed = NO; break; }
+        write5m += TMNumber(icc[@"ephemeral_5m_input_tokens"]);
+        write1h += TMNumber(icc[@"ephemeral_1h_input_tokens"]);
+    }
+    if (!detailed) write5m = write1h = 0;
+    if (!detailed && cc) {
         write5m = TMNumber(cc[@"ephemeral_5m_input_tokens"]);
         write1h = TMNumber(cc[@"ephemeral_1h_input_tokens"]);
     }
@@ -249,7 +251,9 @@ NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInte
             NSMutableDictionary *row = agg[model];
             if (!row) { row = [@{ @"tokens": @0.0, @"priced": @NO, @"cost": @0.0, @"unpricedTokens": @0.0 } mutableCopy]; agg[model] = row; }
             row[@"tokens"] = @([row[@"tokens"] doubleValue] + [entry[@"tokens"] doubleValue]);
-            row[@"unpricedTokens"] = @([row[@"unpricedTokens"] doubleValue] + [entry[@"unpricedTokens"] doubleValue]);
+            // Une tranche sans `cost` est entièrement non tarifée, qu'elle porte ou non `unpricedTokens`.
+            double unpriced = [entry[@"cost"] isKindOfClass:NSNumber.class] ? [entry[@"unpricedTokens"] doubleValue] : [entry[@"tokens"] doubleValue];
+            row[@"unpricedTokens"] = @([row[@"unpricedTokens"] doubleValue] + unpriced);
             NSNumber *cost = entry[@"cost"];
             if ([cost isKindOfClass:NSNumber.class]) {
                 row[@"priced"] = @YES;
@@ -369,7 +373,12 @@ static NSDictionary *TMScanClaudeLogData(NSData *data) {
         // Une même réponse : le mode rapide vaut s'il apparaît sur l'un de ses relevés, et l'on garde
         // le relevé le plus complet de la sortie comme des itérations annexes.
         BOOL anyFast = fast || [seen[3] boolValue];
-        NSArray *keptExtras = extras.count >= [seen[4] count] ? extras : seen[4];
+        double (^volume)(NSArray *) = ^double(NSArray *list) {
+            double v = 0;
+            for (NSDictionary *e in list) { TMTokens et; [e[@"tokens"] getValue:&et]; v += et.input + et.output + et.cacheRead + et.cacheWrite + et.cacheWrite1h; }
+            return v;
+        };
+        NSArray *keptExtras = volume(extras) >= volume(seen[4]) ? extras : seen[4];
         TMTokens previous; [seen[0] getValue:&previous];
         BOOL keepPrevious = seen && previous.output >= t.output;
         responses[key] = @[keepPrevious ? seen[0] : [NSValue valueWithBytes:&t objCType:@encode(TMTokens)],
@@ -463,9 +472,12 @@ static NSArray<NSString *> *TMLogFiles(NSString *root) {
     NSMutableArray *files = [NSMutableArray array];
     NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-TMCostMaxAge];
     NSDirectoryEnumerator *e = [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:root]
-        includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 errorHandler:nil];
+        includingPropertiesForKeys:@[NSURLContentModificationDateKey, NSURLIsRegularFileKey] options:0 errorHandler:nil];
     for (NSURL *url in e) {
         if (![url.path hasSuffix:@".jsonl"] && ![url.path hasSuffix:@".jsonl.zst"]) continue;
+        NSNumber *regular = nil;
+        [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];
+        if (!regular.boolValue) continue;
         NSDate *mtime = nil;
         [url getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
         if (mtime && [mtime compare:cutoff] == NSOrderedAscending) continue;  // trop vieux
@@ -494,6 +506,10 @@ NSData *TMReadLogData(NSString *path) {
     task.standardOutput = pipe;
     task.standardError = NSFileHandle.fileHandleWithNullDevice;
     if (![task launchAndReturnError:nil]) return nil;
+    // Garde-fou : une décompression bloquée ne doit jamais figer le balayage des coûts.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (task.isRunning) [task terminate];
+    });
     NSData *out = [pipe.fileHandleForReading readDataToEndOfFile];  // avant l'attente : pas de blocage sur un tube plein
     [task waitUntilExit];
     return task.terminationStatus == 0 ? out : nil;
@@ -547,12 +563,13 @@ static void TMMergeBuckets(NSMutableDictionary *dst, NSDictionary *src) {
 // v4 : rescanner aussi les anciens fichiers pour valoriser les tokens Astra déjà enregistrés.
 // v5 : réponses Claude dédoublonnées, Codex chiffré requête par requête, tarifs de novembre 2026.
 // v6 : tarifs du 20/12/2026, palier Ultrafast, conseiller. v7 : clé stable par session.
-static NSInteger const TMCostCacheVersion = 7;
+// v8 : version portée par chaque entrée ; purge des copies créées par la v7.
+static NSInteger const TMCostCacheVersion = 8;
 
 NSString *TMLogKey(NSString *path, NSString *provider) {
     // Codex déplace une session de sessions/ vers archived_sessions/ et la compresse en .zst : c'est
     // la même session, identifiée par son nom (rollout-<date>-<uuid>). Claude Code ne déplace rien.
-    if (![provider isEqualToString:@"codex"]) return path;
+    if (![provider isEqualToString:@"codex"] || [path hasPrefix:@"codex:"]) return path;  // déjà une clé : inchangée
     NSString *name = path.lastPathComponent;
     if ([name hasSuffix:@".zst"]) name = [name substringToIndex:name.length - 4];
     return [@"codex:" stringByAppendingString:name];
@@ -571,8 +588,9 @@ NSDictionary *TMRetainUnreadLogs(NSDictionary *scanned, NSDictionary *cached, NS
     for (NSString *cacheKey in cached) {
         NSDictionary *entry = cached[cacheKey];
         if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"provider"] isKindOfClass:NSString.class]) continue;
-        // Les caches antérieurs à la v7 sont indexés par chemin : on les ramène à la clé stable.
-        NSString *key = TMLogKey(cacheKey, entry[@"provider"]);
+        // La clé se recalcule depuis le chemin du journal (les caches d'avant la v7 sont indexés par
+        // chemin) : des copies d'une même session retombent ainsi sur une seule clé.
+        NSString *key = TMLogKey([entry[@"path"] isKindOfClass:NSString.class] ? entry[@"path"] : cacheKey, entry[@"provider"]);
         if (files[key] || !TMBucketsAreRecent(entry[@"buckets"], now)) continue;
         files[key] = entry;
     }
@@ -582,7 +600,6 @@ NSDictionary *TMRetainUnreadLogs(NSDictionary *scanned, NSDictionary *cached, NS
 NSDictionary *TMScanTerminalCosts(void) {
     NSDictionary *cache = [NSJSONSerialization JSONObjectWithData:
         [NSData dataWithContentsOfFile:TMCostCachePath()] ?: [NSData data] options:0 error:nil];
-    BOOL versionOK = [cache[@"version"] isKindOfClass:NSNumber.class] && [cache[@"version"] integerValue] == TMCostCacheVersion;
     NSDictionary *cachedFiles = [cache[@"files"] isKindOfClass:NSDictionary.class] ? cache[@"files"] : @{};
     NSMutableDictionary *files = [NSMutableDictionary dictionary];  // clé stable -> {fp, provider, path, buckets}
 
@@ -592,20 +609,32 @@ NSDictionary *TMScanTerminalCosts(void) {
         @[[home stringByAppendingPathComponent:@".codex/sessions"], @"codex"],
         @[[home stringByAppendingPathComponent:@".codex/archived_sessions"], @"codex"],
     ];
+    // Un seul fichier par session : sous ses deux formes (le temps de la compression), la non
+    // compressée prime.
+    NSMutableDictionary<NSString *, NSArray *> *chosen = [NSMutableDictionary dictionary];  // clé → [chemin, fournisseur]
     for (NSArray *source in sources) {
         NSString *root = source[0], *provider = source[1];
         for (NSString *path in TMLogFiles(root)) {
             NSString *key = TMLogKey(path, provider);
-            // Une session présente sous deux formes (le temps de la compression) : la non compressée prime.
-            if (files[key] && [path hasSuffix:@".zst"]) continue;
-            NSString *fp = TMFileFingerprint(path);
-            NSDictionary *prev = cachedFiles[key];
-            if (versionOK && [prev[@"fp"] isEqualToString:fp] && [prev[@"path"] isEqualToString:path]) { files[key] = prev; continue; }
-            NSData *data = TMReadLogData(path);
-            if (!data) continue;  // illisible : ses coûts mémorisés seront conservés plus bas
-            NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogData(data) : TMScanCodexLogData(data);
-            files[key] = @{ @"fp": fp, @"provider": provider, @"path": path, @"buckets": parsed[@"buckets"] };
+            if (chosen[key] && [path hasSuffix:@".zst"]) continue;
+            chosen[key] = @[path, provider];
         }
+    }
+    for (NSString *key in chosen) {
+        NSString *path = chosen[key][0], *provider = chosen[key][1];
+        NSString *fp = TMFileFingerprint(path);
+        NSDictionary *prev = cachedFiles[key];
+        // Réutilisé seulement s'il a été chiffré par cette version du code : une entrée conservée
+        // d'une version antérieure est rechiffrée dès que son journal redevient lisible.
+        if ([prev[@"v"] integerValue] == TMCostCacheVersion && [prev[@"fp"] isEqualToString:fp] && [prev[@"path"] isEqualToString:path]) {
+            files[key] = prev; continue;
+        }
+        NSData *data = TMReadLogData(path);
+        if (!data) continue;  // illisible : ses coûts mémorisés seront conservés plus bas
+        NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogData(data) : TMScanCodexLogData(data);
+        // Journal devenu vide ou illisible ligne à ligne (tronqué) : on garde ce qu'on en avait tiré.
+        if ([parsed[@"buckets"] count] == 0 && [prev[@"buckets"] count] > 0) continue;
+        files[key] = @{ @"v": @(TMCostCacheVersion), @"fp": fp, @"provider": provider, @"path": path, @"buckets": parsed[@"buckets"] };
     }
     // Journal disparu (effacé, nettoyé) ou devenu illisible : ses coûts restent comptés tant qu'ils
     // tombent dans la fenêtre affichée. Sans quoi le total baisserait à chaque compression ou ménage.

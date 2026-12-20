@@ -2621,10 +2621,14 @@ static void TestPriceTable(void) {
                    @"cache_read_input_tokens": @0, @"cache_creation_input_tokens": @0 },
                 @{ @"type": @"message", @"input_tokens": @2, @"output_tokens": @704, @"cache_creation_input_tokens": @1934,
                    @"cache_creation": @{ @"ephemeral_5m_input_tokens": @1934, @"ephemeral_1h_input_tokens": @0 } } ] } } };
-    NSString *advisorLog = writeLog(@"status-cost-claude-advisor.jsonl", @[advisorLine]);
+    NSMutableDictionary *advisorPartial = [advisorLine mutableCopy], *apm = [advisorLine[@"message"] mutableCopy], *apu = [apm[@"usage"] mutableCopy];
+    NSMutableArray *apIt = [apu[@"iterations"] mutableCopy];
+    NSMutableDictionary *advIt = [apIt[1] mutableCopy]; advIt[@"output_tokens"] = @10; apIt[1] = advIt;
+    apu[@"iterations"] = apIt; apm[@"usage"] = apu; advisorPartial[@"message"] = apm;
+    NSString *advisorLog = writeLog(@"status-cost-claude-advisor.jsonl", @[advisorLine, advisorPartial]);  // relevé complet puis partiel
     NSDictionary *ab = TMScanClaudeLogFile(advisorLog)[@"buckets"][@"1794650400"];
     Check(fabs([ab[@"claude-fable-5-2"][@"cost"] doubleValue] - (122656 * 8.0 + 4679 * 40.0) / 1e6) < 1e-9,
-          @"conseiller : chiffré au tarif de fable 5.2");
+          @"conseiller : chiffré au tarif de fable 5.2, relevé le plus complet gardé");
     Check(fabs([ab[@"claude-opus-5-5"][@"cost"] doubleValue] - (4 * 4.0 + 746 * 20.0 + 1934 * 5.0 + 3814 * 8.0) / 1e6) < 1e-9,
           @"exécutant : écritures 5 min et 1 h de toutes ses itérations");
     [NSFileManager.defaultManager removeItemAtPath:advisorLog error:nil];
@@ -2693,6 +2697,17 @@ static void TestPriceTable(void) {
     CheckEqual(kept[@"codex:a.jsonl"], recent, @"journal disparu ou illisible : coûts conservés (ancienne clé par chemin ramenée)");
     CheckEqual(kept[@"codex:b.jsonl"], fresh, @"journal relu : remplace sa version mémorisée");
     Check(kept[@"codex:c.jsonl"] == nil, @"journal disparu hors des 31 jours : oublié");
+    CheckEqual(@(kept.count), @2, @"aucune copie en plus : une entrée par session");
+    NSDictionary *again = TMRetainUnreadLogs(@{}, TMRetainUnreadLogs(@{}, @{ @"codex:a.jsonl": recent }, now), now);
+    CheckEqual(again.allKeys, @[@"codex:a.jsonl"], @"balayages successifs : clé stable, pas de copie « codex:codex: »");
+    CheckEqual(TMLogKey(@"codex:rollout-x.jsonl", @"codex"), @"codex:rollout-x.jsonl", @"une clé déjà stable reste inchangée");
+    NSDictionary *copies = TMRetainUnreadLogs(@{}, @{ @"codex:a.jsonl": recent, @"codex:codex:a.jsonl": @{ @"provider": @"codex", @"path": @"/h/.codex/sessions/a.jsonl", @"buckets": recent[@"buckets"] } }, now);
+    CheckEqual(@(copies.count), @1, @"copies d'un cache abîmé ramenées à une seule session");
+
+    Section(@"Ventilation — tranche sans tarif");
+    NSDictionary *legacy = @{ @"1000": @{ @"gpt-6.3-astra": @{ @"tokens": @101000 } }, @"2000": @{ @"gpt-6.3-astra": @{ @"tokens": @101000, @"cost": @0.84 } } };
+    CheckEqual(TMModelBreakdownSince(legacy, 0).firstObject[@"unpricedTokens"], @101000,
+               @"tranche sans coût ni unpricedTokens : ses tokens restent non tarifés");
 
     NSString *zstd = [NSFileManager.defaultManager isExecutableFileAtPath:@"/opt/homebrew/bin/zstd"] ? @"/opt/homebrew/bin/zstd"
                    : [NSFileManager.defaultManager isExecutableFileAtPath:@"/usr/local/bin/zstd"] ? @"/usr/local/bin/zstd" : nil;
@@ -2703,7 +2718,8 @@ static void TestPriceTable(void) {
         NSTask *task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:zstd] arguments:@[@"-qf", plain] error:nil terminationHandler:nil];
         [task waitUntilExit];
         NSString *packed = [plain stringByAppendingString:@".zst"];
-        CheckEqual(TMScanCodexLogFile(packed), TMScanCodexLogFile(plain), @"session .zst : mêmes coûts que le .jsonl d'origine");
+        NSDictionary *fromZst = TMScanCodexLogFile(packed);
+        Check([fromZst[@"buckets"] count] == 1 && [fromZst isEqual:TMScanCodexLogFile(plain)], @"session .zst : mêmes coûts, non vides, que le .jsonl d'origine");
         [NSFileManager.defaultManager removeItemAtPath:plain error:nil];
         [NSFileManager.defaultManager removeItemAtPath:packed error:nil];
     }
