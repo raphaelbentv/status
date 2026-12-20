@@ -23,18 +23,26 @@ BOOL TMParseClaudeUsageLine(NSDictionary *line, TMTokens *outTokens, NSString **
     NSDictionary *message = [line[@"message"] isKindOfClass:NSDictionary.class] ? line[@"message"] : nil;
     NSDictionary *usage = [message[@"usage"] isKindOfClass:NSDictionary.class] ? message[@"usage"] : nil;
     if (!usage) return NO;
-    // Les écritures de cache se répartissent 5 min / 1 h dans `cache_creation`. Les logs récents
-    // détaillent ephemeral_5m/ephemeral_1h ; sur les anciens (détail absent), on range tout le
-    // cache_creation_input_tokens en 5 min — prudent, c'est le tarif le plus bas.
+    // Les écritures de cache se répartissent 5 min / 1 h dans `cache_creation`. Une réponse en
+    // plusieurs itérations (outil conseiller) ne détaille au niveau haut que la PREMIÈRE itération,
+    // alors que cache_creation_input_tokens les somme toutes : on somme alors le détail de chaque
+    // itération `message`. Tout reliquat non détaillé (anciens journaux) est rangé en 5 min —
+    // prudent, c'est le tarif le plus bas —, jamais ignoré.
     NSDictionary *cc = [usage[@"cache_creation"] isKindOfClass:NSDictionary.class] ? usage[@"cache_creation"] : nil;
-    double write5m, write1h;
-    if (cc) {
+    NSArray *iterations = [usage[@"iterations"] isKindOfClass:NSArray.class] ? usage[@"iterations"] : nil;
+    double write5m = 0, write1h = 0;
+    if (iterations.count) {
+        for (NSDictionary *it in iterations) {
+            if (![it isKindOfClass:NSDictionary.class] || ![it[@"type"] isEqual:@"message"]) continue;
+            NSDictionary *icc = [it[@"cache_creation"] isKindOfClass:NSDictionary.class] ? it[@"cache_creation"] : nil;
+            write5m += TMNumber(icc[@"ephemeral_5m_input_tokens"]);
+            write1h += TMNumber(icc[@"ephemeral_1h_input_tokens"]);
+        }
+    } else if (cc) {
         write5m = TMNumber(cc[@"ephemeral_5m_input_tokens"]);
         write1h = TMNumber(cc[@"ephemeral_1h_input_tokens"]);
-    } else {
-        write5m = TMNumber(usage[@"cache_creation_input_tokens"]);
-        write1h = 0;
     }
+    write5m += MAX(TMNumber(usage[@"cache_creation_input_tokens"]) - write5m - write1h, 0);
     if (outTokens) *outTokens = (TMTokens){
         .input = TMNumber(usage[@"input_tokens"]),
         .output = TMNumber(usage[@"output_tokens"]),
@@ -44,6 +52,24 @@ BOOL TMParseClaudeUsageLine(NSDictionary *line, TMTokens *outTokens, NSString **
     };
     if (outModel) *outModel = [message[@"model"] isKindOfClass:NSString.class] ? message[@"model"] : nil;
     return YES;
+}
+
+NSArray<NSDictionary *> *TMParseClaudeExtraIterations(NSDictionary *line) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSDictionary *message = [line isKindOfClass:NSDictionary.class] && [line[@"message"] isKindOfClass:NSDictionary.class] ? line[@"message"] : nil;
+    NSDictionary *usage = [message[@"usage"] isKindOfClass:NSDictionary.class] ? message[@"usage"] : nil;
+    NSArray *iterations = [usage[@"iterations"] isKindOfClass:NSArray.class] ? usage[@"iterations"] : nil;
+    for (NSDictionary *it in iterations) {
+        if (![it isKindOfClass:NSDictionary.class] || [it[@"type"] isEqual:@"message"]) continue;
+        NSDictionary *icc = [it[@"cache_creation"] isKindOfClass:NSDictionary.class] ? it[@"cache_creation"] : nil;
+        double w5 = TMNumber(icc[@"ephemeral_5m_input_tokens"]), w1h = TMNumber(icc[@"ephemeral_1h_input_tokens"]);
+        w5 += MAX(TMNumber(it[@"cache_creation_input_tokens"]) - w5 - w1h, 0);
+        TMTokens t = { .input = TMNumber(it[@"input_tokens"]), .output = TMNumber(it[@"output_tokens"]),
+                       .cacheRead = TMNumber(it[@"cache_read_input_tokens"]), .cacheWrite = w5, .cacheWrite1h = w1h };
+        NSString *model = [it[@"model"] isKindOfClass:NSString.class] ? it[@"model"] : @"";
+        [out addObject:@{ @"model": model, @"tokens": [NSValue valueWithBytes:&t objCType:@encode(TMTokens)] }];
+    }
+    return out;
 }
 
 static TMTokens TMCodexTokens(NSDictionary *usage);
@@ -131,6 +157,11 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
     return YES;
 }
 
+// `model` est `known`, éventuellement suivi d'un suffixe de date.
+static BOOL TMModelIs(NSString *model, NSString *known) {
+    return [model isEqual:known] || ([model hasPrefix:known] && TMIsDateSuffix([model substringFromIndex:known.length]));
+}
+
 static TMPrices TMScalePrices(TMPrices p, double input, double output) {
     return (TMPrices){ p.input * input, p.output * output, p.cacheRead * input, p.cacheWrite * input, p.cacheWrite1h * input };
 }
@@ -154,14 +185,27 @@ BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens t, TM
         // 100 000 tokens paie cinq fois le tarif, sur tous les compartiments.
         if ([model hasPrefix:@"claude-haiku-5-5"] && t.input + t.cacheRead + t.cacheWrite + t.cacheWrite1h > 100000)
             p = TMScalePrices(p, 5, 5);
-        // Mode rapide (usage.speed = "fast") : 2× le tarif standard, cache compris.
-        if (tier != TMServiceTierStandard) p = TMScalePrices(p, 2, 2);
+        // Mode rapide (usage.speed = "fast") : 2× le tarif standard, cache compris, sur les seuls
+        // modèles dont le tarif rapide est publié ; ailleurs, la requête reste non tarifée.
+        if (tier != TMServiceTierStandard) {
+            BOOL published = NO;
+            for (NSString *known in @[@"claude-fable-5-2", @"claude-mythos-5-2", @"claude-opus-5-5", @"claude-opus-5"])
+                if (TMModelIs(model, known)) published = YES;
+            if (!published) return NO;
+            p = TMScalePrices(p, 2, 2);
+        }
     } else {
         // Contexte long : plus de 272 000 tokens d'entrée → entrée et cache à 2×, sortie à 1,5×.
         if (t.input > 272000) p = TMScalePrices(p, 2, 1.5);
         // Palier « Fast » (service_tier priority) : 2× le standard, 2,5× sur gpt-5.5. Les tarifs Fast
-        // et Ultrafast en contexte long publiés valent bien le multiplicateur appliqué au tarif long.
-        if (tier == TMServiceTierFast) { double k = [model hasPrefix:@"gpt-5.5"] ? 2.5 : 2; p = TMScalePrices(p, k, k); }
+        // et Ultrafast en contexte long publiés valent bien le multiplicateur appliqué au tarif long ;
+        // gpt-5.5 n'a pas de tarif Fast long publié : non tarifé.
+        if (tier == TMServiceTierFast) {
+            BOOL gpt55 = TMModelIs(model, @"gpt-5.5");
+            if (gpt55 && t.input > 272000) return NO;
+            double k = gpt55 ? 2.5 : 2;
+            p = TMScalePrices(p, k, k);
+        }
         if (tier == TMServiceTierUltrafast) {
             double k = TMUltrafastFactor(model, epoch);
             if (k == 0) return NO;
@@ -203,8 +247,9 @@ NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInte
             NSDictionary *entry = models[model];
             if (![entry isKindOfClass:NSDictionary.class]) continue;
             NSMutableDictionary *row = agg[model];
-            if (!row) { row = [@{ @"tokens": @0.0, @"priced": @NO, @"cost": @0.0 } mutableCopy]; agg[model] = row; }
+            if (!row) { row = [@{ @"tokens": @0.0, @"priced": @NO, @"cost": @0.0, @"unpricedTokens": @0.0 } mutableCopy]; agg[model] = row; }
             row[@"tokens"] = @([row[@"tokens"] doubleValue] + [entry[@"tokens"] doubleValue]);
+            row[@"unpricedTokens"] = @([row[@"unpricedTokens"] doubleValue] + [entry[@"unpricedTokens"] doubleValue]);
             NSNumber *cost = entry[@"cost"];
             if ([cost isKindOfClass:NSNumber.class]) {
                 row[@"priced"] = @YES;
@@ -217,6 +262,7 @@ NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInte
         NSMutableDictionary *row = agg[model];
         NSMutableDictionary *item = [@{ @"model": model, @"tokens": row[@"tokens"] } mutableCopy];
         if ([row[@"priced"] boolValue]) item[@"cost"] = row[@"cost"];
+        if ([row[@"unpricedTokens"] doubleValue] > 0) item[@"unpricedTokens"] = row[@"unpricedTokens"];
         [out addObject:item];
     }
     // Tri par coût décroissant ; les non tarifés (sans clé `cost`, traités comme -1) en fin.
@@ -282,6 +328,10 @@ static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *mod
     if (model && TMPricesForRequest(model, provider, t, tier, epoch, &prices)) {
         double cost = TMCostForTokens(t, prices, provider);
         entry[@"cost"] = @([entry[@"cost"] doubleValue] + cost);  // absent → 0 → présent : devient tarifé
+    } else {
+        // Requête sans tarif (modèle inconnu, ou palier sans tarif publié) : ses tokens restent
+        // comptés à part, même si d'autres requêtes du même modèle sont tarifées.
+        entry[@"unpricedTokens"] = @([entry[@"unpricedTokens"] doubleValue] + tokens);
     }
 }
 
@@ -291,28 +341,45 @@ static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *mod
 // relevé le plus complet (la sortie grossit pendant le flux).
 NSDictionary *TMScanClaudeLogFile(NSString *path) {
     NSMutableDictionary *buckets = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSString *, NSArray *> *responses = [NSMutableDictionary dictionary];  // clé → [tokens, modèle, instant, rapide]
+    // clé → [tokens, modèle, instant, rapide, itérations annexes]
+    NSMutableDictionary<NSString *, NSArray *> *responses = [NSMutableDictionary dictionary];
+    void (^accumulateExtras)(NSArray *, NSTimeInterval) = ^(NSArray *extras, NSTimeInterval epoch) {
+        // Itérations annexes (conseiller) : facturées au tarif de leur propre modèle.
+        for (NSDictionary *extra in extras) {
+            TMTokens et; [extra[@"tokens"] getValue:&et];
+            TMAccumulate(buckets, et, [extra[@"model"] length] ? extra[@"model"] : nil, TMCostProviderClaude, epoch, TMServiceTierStandard);
+        }
+    };
     TMEnumerateMatchingLines(path, "\"usage\"", ^(NSDictionary *line) {
         TMTokens t; NSString *model = nil;
         if (!TMParseClaudeUsageLine(line, &t, &model)) return;
         NSString *ts = [line[@"timestamp"] isKindOfClass:NSString.class] ? line[@"timestamp"] : nil;
         NSDictionary *message = line[@"message"];
         BOOL fast = [message[@"usage"][@"speed"] isEqual:@"fast"];
+        NSArray *extras = TMParseClaudeExtraIterations(line);
         NSString *messageId = [message[@"id"] isKindOfClass:NSString.class] ? message[@"id"] : nil;
-        TMServiceTier tier = fast ? TMServiceTierFast : TMServiceTierStandard;
-        if (!messageId.length) { TMAccumulate(buckets, t, model, TMCostProviderClaude, TMParseISO(ts), tier); return; }
+        if (!messageId.length) {
+            TMAccumulate(buckets, t, model, TMCostProviderClaude, TMParseISO(ts), fast ? TMServiceTierFast : TMServiceTierStandard);
+            accumulateExtras(extras, TMParseISO(ts));
+            return;
+        }
         NSString *requestId = [line[@"requestId"] isKindOfClass:NSString.class] ? line[@"requestId"] : @"";
         NSString *key = [NSString stringWithFormat:@"%@|%@", messageId, requestId];
         NSArray *seen = responses[key];
+        // Une même réponse : le mode rapide vaut s'il apparaît sur l'un de ses relevés, et l'on garde
+        // le relevé le plus complet de la sortie comme des itérations annexes.
+        BOOL anyFast = fast || [seen[3] boolValue];
+        NSArray *keptExtras = extras.count >= [seen[4] count] ? extras : seen[4];
         TMTokens previous; [seen[0] getValue:&previous];
-        if (seen && previous.output >= t.output) return;
-        responses[key] = @[[NSValue valueWithBytes:&t objCType:@encode(TMTokens)], model ?: @"",
-                           seen ? seen[2] : @(TMParseISO(ts)), @(fast)];
+        BOOL keepPrevious = seen && previous.output >= t.output;
+        responses[key] = @[keepPrevious ? seen[0] : [NSValue valueWithBytes:&t objCType:@encode(TMTokens)],
+                           keepPrevious ? seen[1] : (model ?: @""), seen ? seen[2] : @(TMParseISO(ts)), @(anyFast), keptExtras];
     });
     for (NSArray *response in responses.allValues) {
         TMTokens t; [response[0] getValue:&t];
         TMAccumulate(buckets, t, [response[1] length] ? response[1] : nil, TMCostProviderClaude,
                      [response[2] doubleValue], [response[3] boolValue] ? TMServiceTierFast : TMServiceTierStandard);
+        accumulateExtras(response[4], [response[2] doubleValue]);
     }
     return @{ @"buckets": buckets };
 }
@@ -352,7 +419,8 @@ NSDictionary *TMScanCodexLogFile(NSString *path) {
         NSUInteger lineLen = i - start;
         BOOL hasModel = memmem(bytes + start, lineLen, "\"model\"", 7) != NULL;
         BOOL hasTotal = memmem(bytes + start, lineLen, "total_token_usage", 17) != NULL;
-        if (hasModel || hasTotal) {
+        BOOL hasTier = memmem(bytes + start, lineLen, "\"service_tier\"", 14) != NULL;
+        if (hasModel || hasTotal || hasTier) {
             NSData *lineData = [NSData dataWithBytesNoCopy:(void *)(bytes + start) length:lineLen freeWhenDone:NO];
             NSDictionary *line = [NSJSONSerialization JSONObjectWithData:lineData options:0 error:nil];
             if ([line isKindOfClass:NSDictionary.class]) {
@@ -441,6 +509,9 @@ static void TMMergeBuckets(NSMutableDictionary *dst, NSDictionary *src) {
             NSNumber *cost = entry[@"cost"];
             if ([cost isKindOfClass:NSNumber.class])
                 dstEntry[@"cost"] = @([dstEntry[@"cost"] doubleValue] + cost.doubleValue);
+            NSNumber *unpriced = entry[@"unpricedTokens"];
+            if ([unpriced isKindOfClass:NSNumber.class])
+                dstEntry[@"unpricedTokens"] = @([dstEntry[@"unpricedTokens"] doubleValue] + unpriced.doubleValue);
         }
     }
 }

@@ -2533,7 +2533,8 @@ static void TestPriceTable(void) {
     Check(TMPricesForModel(@"gpt-6.2-sol", &p) && p.input == 2 && p.output == 10 && p.cacheRead == 0.10, @"gpt-6.2-sol : 2 / 10, cache 0,10");
     Check(TMPricesForModel(@"gpt-6.3-astra", &p) && p.input == 8 && p.output == 40 && p.cacheRead == 0.40, @"gpt-6.3-astra : 8 / 40, cache 0,40");
     Check(TMPricesForModel(@"gpt-5.6-sol", &p) && p.input == 5 && p.output == 30 && p.cacheRead == 0.5, @"gpt-5.6-sol : 5 / 30, cache 0,50 (et non 4 / 20)");
-    Check(TMPricesForModel(@"claude-mythos-5-2", &p) && p.input == 8 && p.cacheRead == 0.20, @"mythos 5.2 : tarif de fable 5.2");
+    Check(TMPricesForModel(@"claude-mythos-5-2", &p) && p.input == 8 && p.output == 40 && p.cacheRead == 0.20 && p.cacheWrite == 10 && p.cacheWrite1h == 16,
+          @"mythos 5.2 : tarif de fable 5.2, cinq colonnes");
     Check(!TMPricesForModel(@"gpt-6.3-sol", &p), @"gpt-6.3-sol : pas de tarif publié, non tarifé");
 
     Section(@"TMPricesForRequest — paliers par requête et mode rapide");
@@ -2559,6 +2560,12 @@ static void TestPriceTable(void) {
           @"Ultrafast sans tarif publié : non tarifé, pas de prix inventé");
     Check(TMPricesForRequest(@"gpt-6.3-astra", TMCostProviderOpenAI, longCtx, TMServiceTierFast, 0, &p) && p.input == 32 && p.output == 120 && fabs(p.cacheRead - 1.6) < 1e-12,
           @"gpt-6.3-astra Fast en contexte long : 32 / 120, cache 1,60 (tarif publié)");
+    Check(TMPricesForRequest(@"claude-fable-5-2", TMCostProviderClaude, small, TMServiceTierFast, 0, &p) && p.input == 16 && p.output == 80,
+          @"fable 5.2 rapide : 16 / 80 (tarif publié)");
+    Check(!TMPricesForRequest(@"claude-opus-4-8", TMCostProviderClaude, small, TMServiceTierFast, 0, &p),
+          @"mode rapide sans tarif publié : non tarifé");
+    Check(!TMPricesForRequest(@"gpt-5.5", TMCostProviderOpenAI, longCtx, TMServiceTierFast, 0, &p),
+          @"gpt-5.5 Fast en contexte long : pas de tarif publié, non tarifé");
     Check(TMServiceTierFromCodex(@"ultrafast") == TMServiceTierUltrafast && TMServiceTierFromCodex(@"priority") == TMServiceTierFast
           && TMServiceTierFromCodex(@"default") == TMServiceTierStandard, @"palier Codex reconnu");
 
@@ -2589,6 +2596,39 @@ static void TestPriceTable(void) {
     CheckEqual(@(cb.count), @2, @"chaque réponse dans la tranche de son heure");
     Check(fabs(TMCostSince(cb, 0) - (2 * (10 * 4 + 1000000 * 0.20) + 3000 * 20) / 1e6) < 1e-9, @"coût : relevé final de chaque réponse, au tarif opus 5.5");
 
+    // Mode rapide annoncé sur un relevé intermédiaire seulement : la réponse reste au tarif rapide.
+    NSMutableDictionary *fastFirst = [claudeLine(@"msg_f", @"req_f", 100, @"2026-11-14T10:00:01.000Z") mutableCopy];
+    NSMutableDictionary *fm = [fastFirst[@"message"] mutableCopy], *fu = [fm[@"usage"] mutableCopy];
+    fu[@"speed"] = @"fast"; fm[@"usage"] = fu; fastFirst[@"message"] = fm;
+    NSMutableDictionary *fastLast = [claudeLine(@"msg_f", @"req_f", 1000, @"2026-11-14T10:00:05.000Z") mutableCopy];
+    NSMutableDictionary *lm = [fastLast[@"message"] mutableCopy], *lu = [lm[@"usage"] mutableCopy];
+    [lu removeObjectForKey:@"speed"]; lm[@"usage"] = lu; fastLast[@"message"] = lm;
+    NSString *fastLog = writeLog(@"status-cost-claude-fast.jsonl", @[fastFirst, fastLast]);
+    Check(fabs(TMCostSince(TMScanClaudeLogFile(fastLog)[@"buckets"], 0) - 2 * (10 * 4 + 1000000 * 0.20 + 1000 * 20) / 1e6) < 1e-9,
+          @"mode rapide conservé quand le relevé final ne le répète pas");
+    [NSFileManager.defaultManager removeItemAtPath:fastLog error:nil];
+
+    // Outil conseiller : son itération est facturée au tarif de son propre modèle, et les écritures
+    // de cache de l'exécutant sont celles de toutes ses itérations.
+    NSDictionary *advisorLine = @{ @"type": @"assistant", @"timestamp": @"2026-11-14T10:00:00.000Z", @"requestId": @"req_a",
+        @"message": @{ @"id": @"msg_a", @"model": @"claude-opus-5-5", @"usage": @{
+            @"input_tokens": @4, @"output_tokens": @746, @"cache_read_input_tokens": @0, @"cache_creation_input_tokens": @5748,
+            @"cache_creation": @{ @"ephemeral_1h_input_tokens": @3814, @"ephemeral_5m_input_tokens": @0 },
+            @"iterations": @[
+                @{ @"type": @"message", @"input_tokens": @2, @"output_tokens": @42, @"cache_creation_input_tokens": @3814,
+                   @"cache_creation": @{ @"ephemeral_5m_input_tokens": @0, @"ephemeral_1h_input_tokens": @3814 } },
+                @{ @"type": @"advisor_message", @"model": @"claude-fable-5-2", @"input_tokens": @122656, @"output_tokens": @4679,
+                   @"cache_read_input_tokens": @0, @"cache_creation_input_tokens": @0 },
+                @{ @"type": @"message", @"input_tokens": @2, @"output_tokens": @704, @"cache_creation_input_tokens": @1934,
+                   @"cache_creation": @{ @"ephemeral_5m_input_tokens": @1934, @"ephemeral_1h_input_tokens": @0 } } ] } } };
+    NSString *advisorLog = writeLog(@"status-cost-claude-advisor.jsonl", @[advisorLine]);
+    NSDictionary *ab = TMScanClaudeLogFile(advisorLog)[@"buckets"][@"1794650400"];
+    Check(fabs([ab[@"claude-fable-5-2"][@"cost"] doubleValue] - (122656 * 8.0 + 4679 * 40.0) / 1e6) < 1e-9,
+          @"conseiller : chiffré au tarif de fable 5.2");
+    Check(fabs([ab[@"claude-opus-5-5"][@"cost"] doubleValue] - (4 * 4.0 + 746 * 20.0 + 1934 * 5.0 + 3814 * 8.0) / 1e6) < 1e-9,
+          @"exécutant : écritures 5 min et 1 h de toutes ses itérations");
+    [NSFileManager.defaultManager removeItemAtPath:advisorLog error:nil];
+
     NSDictionary * (^codexCount)(NSString *, NSArray *, NSArray *) = ^NSDictionary *(NSString *ts, NSArray *total, NSArray *last) {
         NSDictionary * (^usage)(NSArray *) = ^NSDictionary *(NSArray *u) {
             return @{ @"input_tokens": u[0], @"cached_input_tokens": u[1], @"output_tokens": u[2], @"total_tokens": @([u[0] doubleValue] + [u[2] doubleValue]) }; };
@@ -2615,6 +2655,28 @@ static void TestPriceTable(void) {
     Check(fabs([h12[@"gpt-6.1-terra"][@"cost"] doubleValue] - (100000 * 2.0 + 1000 * 10.0) / 1e6) < 1e-9, @"Terra en palier Fast : 2 / 10");
     [NSFileManager.defaultManager removeItemAtPath:claudeLog error:nil];
     [NSFileManager.defaultManager removeItemAtPath:codexLog error:nil];
+
+    // Palier changé sans modèle sur la ligne, puis Ultrafast sans tarif publié : ces tokens restent
+    // signalés comme non tarifés, même si d'autres requêtes du même modèle le sont.
+    NSDictionary *tierOnly = @{ @"timestamp": @"2026-11-14T10:00:00.000Z", @"type": @"event_msg",
+                                @"payload": @{ @"type": @"thread_settings_applied", @"thread_settings": @{ @"service_tier": @"ultrafast" } } };
+    NSString *ultraLog = writeLog(@"status-cost-codex-ultra.jsonl", @[
+        codexSettings(@"gpt-6.2-sol", @"default"),
+        codexCount(@"2026-11-14T10:05:00.000Z", @[@100000, @0, @1000], @[@100000, @0, @1000]),
+        tierOnly,
+        codexCount(@"2026-11-14T10:06:00.000Z", @[@200000, @0, @2000], @[@100000, @0, @1000]),
+        codexSettings(@"gpt-6.3-astra", @"default"),
+        codexCount(@"2026-11-14T10:07:00.000Z", @[@300000, @0, @3000], @[@100000, @0, @1000]),
+        codexSettings(@"gpt-6.3-astra", @"ultrafast"),
+        codexCount(@"2026-11-14T10:08:00.000Z", @[@400000, @0, @4000], @[@100000, @0, @1000])]);
+    NSDictionary *ub = TMScanCodexLogFile(ultraLog)[@"buckets"];
+    Check(fabs([ub[@"1794650400"][@"gpt-6.2-sol"][@"cost"] doubleValue] - ((100000 * 2.0 + 1000 * 10.0) + (100000 * 6.0 + 1000 * 30.0)) / 1e6) < 1e-9,
+          @"palier Ultrafast lu sur une ligne sans modèle : 3× en promotion");
+    NSDictionary *astraRow = nil;
+    for (NSDictionary *row in TMModelBreakdownSince(ub, 0)) if ([row[@"model"] isEqual:@"gpt-6.3-astra"]) astraRow = row;
+    Check(astraRow[@"cost"] && [astraRow[@"unpricedTokens"] doubleValue] == 101000,
+          @"astra : requête standard chiffrée, requête Ultrafast comptée à part");
+    [NSFileManager.defaultManager removeItemAtPath:ultraLog error:nil];
 }
 
 static void TestParseClaudeLine(void) {

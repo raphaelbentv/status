@@ -37,7 +37,13 @@ double TMCostForTokens(TMTokens tokens, TMPrices prices, TMCostProvider provider
 
 // Extrait les tokens d'un objet `usage` de Claude Code (~/.claude/projects/**/*.jsonl). nil si la
 // ligne n'est pas un message chiffrable. `outModel` reçoit le modèle. Compartiments disjoints.
+// Seulement l'exécutant : les itérations du conseiller passent par TMParseClaudeExtraIterations.
 BOOL TMParseClaudeUsageLine(NSDictionary *line, TMTokens *outTokens, NSString * _Nullable * _Nullable outModel);
+
+// Itérations d'une réponse Claude facturées à part (outil conseiller : `usage.iterations` de type
+// autre que `message`, avec leur propre modèle). Les totaux haut niveau ne les comptent pas.
+// Retourne @[ @{ @"model": nom (vide si absent), @"tokens": NSValue(TMTokens) } ].
+NSArray<NSDictionary *> *TMParseClaudeExtraIterations(NSDictionary *line);
 
 // Extrait les tokens d'un événement `token_count` de Codex (~/.codex/sessions/**/*.jsonl).
 // Sémantique OpenAI : input total avec cached_input en sous-ensemble, reasoning compté en sortie.
@@ -74,7 +80,8 @@ NSDictionary *TMScanCodexLogFile(NSString *path);
 double TMCostSince(NSDictionary *buckets, NSTimeInterval startEpoch);
 
 // Ventilation par modèle sur la fenêtre [startEpoch, ∞). Pure. Retourne une liste
-// @[ @{ @"model": nom, @"cost": prix (absent si non tarifé), @"tokens": total } ], triée par coût
+// @[ @{ @"model": nom, @"cost": prix (absent si non tarifé), @"tokens": total,
+//       @"unpricedTokens": tokens des requêtes sans tarif (absent si nul) } ], triée par coût
 // décroissant, les modèles non tarifés (sans `cost`) en fin de liste.
 NSArray<NSDictionary *> *TMModelBreakdownSince(NSDictionary *buckets, NSTimeInterval startEpoch);
 

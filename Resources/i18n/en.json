@@ -802,7 +802,7 @@
  "sys.sp.title": "Icon spacing (macOS)",
  "tariff.extra": " · 1 h {v}",
  "tariff.line": "{model} — input {input} · output {output} · cache read {cacheRead} · 5 min cache write {cacheWrite}{extra}",
- "tariff.title": "Rates applied ($ per million tokens):",
+ "tariff.title": "Standard rates ($ per million tokens):",
  "theme.bento": "Bento",
  "theme.blueprint": "Blueprint",
  "theme.circuit": "Circuit",

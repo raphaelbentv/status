@@ -2181,7 +2181,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
     });
 }
 
-// Ventilation par modèle sur une fenêtre donnée, plus les tarifs appliqués (pour l'infobulle) et
+// Ventilation par modèle sur une fenêtre donnée, plus les tarifs standard (pour l'infobulle) et
 // le total de tokens non tarifés. La ventilation explique le total accentué : elle doit donc
 // porter exactement sur la même fenêtre que lui, d'où le paramètre.
 - (NSDictionary *)modelDetailForBuckets:(NSDictionary *)buckets since:(NSTimeInterval)startEpoch {
@@ -2196,6 +2196,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             prices[row[@"model"]] = @{ @"input": @(p.input), @"output": @(p.output),
                                        @"cacheRead": @(p.cacheRead), @"cacheWrite": @(p.cacheWrite),
                                        @"cacheWrite1h": @(p.cacheWrite1h) };
+            unpriced += [row[@"unpricedTokens"] doubleValue];  // requêtes sans tarif d'un modèle tarifé
         } else {
             unpriced += [row[@"tokens"] doubleValue];  // modèle sans tarif : tokens comptés à part
         }

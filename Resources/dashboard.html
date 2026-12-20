@@ -698,7 +698,7 @@ function quotaCard(w,account,history){const id=account.provider,value=used(w),ke
 // Toujours en millions de tokens, homogène d'une ligne à l'autre : une décimale sous le milliard,
 // entier avec séparateur de milliers au-delà (« 9 741 M » plutôt que « 9.7 G »).
 const fmtTokens=v=>{if(v==null)return '';const m=v/1e6;return `${m>=1000?I.num(Math.round(m),0):I.num(m,1)} M`;};
-// Infobulle des tarifs appliqués, par million de tokens, pour les modèles présents dans la fenêtre.
+// Infobulle des tarifs standard, par million de tokens, pour les modèles présents dans la fenêtre.
 function tariffTitle(prices){
   const models=Object.keys(prices||{});
   if(!models.length)return '';

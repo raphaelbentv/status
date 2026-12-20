@@ -802,7 +802,7 @@
  "sys.sp.title": "Espacement des icônes (macOS)",
  "tariff.extra": " · 1 h {v}",
  "tariff.line": "{model} — entrée {input} · sortie {output} · lecture cache {cacheRead} · écriture cache 5 min {cacheWrite}{extra}",
- "tariff.title": "Tarifs appliqués ($ par million de tokens) :",
+ "tariff.title": "Tarifs standard ($ par million de tokens) :",
  "theme.bento": "Bento",
  "theme.blueprint": "Blueprint",
  "theme.circuit": "Circuit",
