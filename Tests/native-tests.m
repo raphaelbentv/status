@@ -2508,7 +2508,7 @@ static void TestPriceTable(void) {
     TMPricesForModel(@"gpt-6-astra", &astra);
     Check(fabs(TMCostForTokens((TMTokens){.input=1000000,.cacheRead=800000,.output=100000}, astra, TMCostProviderOpenAI)-7.8)<1e-9,
           @"Astra : tokens historiques tarifés sans compter le cache deux fois");
-    Check(!TMPricesForModel(@"gpt-5.4", &p), @"modèle sans tarif : refusé, pas de prix inventé");
+    Check(!TMPricesForModel(@"gpt-4o", &p), @"modèle sans tarif : refusé, pas de prix inventé");
     Check(!TMPricesForModel(@"", &p), @"chaîne vide refusée");
     Check(!TMPricesForModel(nil, &p), @"nil refusé");
 
@@ -2529,19 +2529,38 @@ static void TestPriceTable(void) {
     Check(!TMPricesForModel(@"claude-fable-5-3", &p), @"version inconnue : n'hérite pas du tarif de fable 5");
     Check(!TMPricesForModel(@"gpt-6.1-sol-mini", &p), @"variante inconnue refusée");
 
+    Section(@"TMPricesForModel — tarifs de décembre 2026");
+    Check(TMPricesForModel(@"gpt-6.2-sol", &p) && p.input == 2 && p.output == 10 && p.cacheRead == 0.10, @"gpt-6.2-sol : 2 / 10, cache 0,10");
+    Check(TMPricesForModel(@"gpt-6.3-astra", &p) && p.input == 8 && p.output == 40 && p.cacheRead == 0.40, @"gpt-6.3-astra : 8 / 40, cache 0,40");
+    Check(TMPricesForModel(@"gpt-5.6-sol", &p) && p.input == 5 && p.output == 30 && p.cacheRead == 0.5, @"gpt-5.6-sol : 5 / 30, cache 0,50 (et non 4 / 20)");
+    Check(TMPricesForModel(@"claude-mythos-5-2", &p) && p.input == 8 && p.cacheRead == 0.20, @"mythos 5.2 : tarif de fable 5.2");
+    Check(!TMPricesForModel(@"gpt-6.3-sol", &p), @"gpt-6.3-sol : pas de tarif publié, non tarifé");
+
     Section(@"TMPricesForRequest — paliers par requête et mode rapide");
     TMTokens small = { .input = 1000, .cacheRead = 90000, .output = 500 }, large = { .input = 1000, .cacheRead = 99500, .output = 500 };
-    Check(TMPricesForRequest(@"claude-haiku-5-5", TMCostProviderClaude, small, NO, &p) && p.input == 0.10 && p.cacheRead == 0.01, @"haiku 5.5, prompt de 91 000 tokens : tarif de base");
-    Check(TMPricesForRequest(@"claude-haiku-5-5", TMCostProviderClaude, large, NO, &p) && fabs(p.input - 0.50) < 1e-12 && fabs(p.output - 2.50) < 1e-12 && fabs(p.cacheRead - 0.05) < 1e-12 && fabs(p.cacheWrite1h - 1.0) < 1e-12,
+    Check(TMPricesForRequest(@"claude-haiku-5-5", TMCostProviderClaude, small, TMServiceTierStandard, 0, &p) && p.input == 0.10 && p.cacheRead == 0.01, @"haiku 5.5, prompt de 91 000 tokens : tarif de base");
+    Check(TMPricesForRequest(@"claude-haiku-5-5", TMCostProviderClaude, large, TMServiceTierStandard, 0, &p) && fabs(p.input - 0.50) < 1e-12 && fabs(p.output - 2.50) < 1e-12 && fabs(p.cacheRead - 0.05) < 1e-12 && fabs(p.cacheWrite1h - 1.0) < 1e-12,
           @"haiku 5.5, prompt de 100 500 tokens (cache compris) : 0,50 / 2,50 / 0,05");
-    Check(TMPricesForRequest(@"claude-opus-5-5", TMCostProviderClaude, large, NO, &p) && p.input == 4, @"pas de palier de taille sur opus");
-    Check(TMPricesForRequest(@"claude-opus-5-5", TMCostProviderClaude, small, YES, &p) && p.input == 8 && p.output == 40 && p.cacheRead == 0.40, @"opus 5.5 rapide : 8 / 40, cache compris");
+    Check(TMPricesForRequest(@"claude-opus-5-5", TMCostProviderClaude, large, TMServiceTierStandard, 0, &p) && p.input == 4, @"pas de palier de taille sur opus");
+    Check(TMPricesForRequest(@"claude-opus-5-5", TMCostProviderClaude, small, TMServiceTierFast, 0, &p) && p.input == 8 && p.output == 40 && p.cacheRead == 0.40, @"opus 5.5 rapide : 8 / 40, cache compris");
     TMTokens shortCtx = { .input = 272000, .cacheRead = 200000, .output = 1000 }, longCtx = { .input = 272001, .cacheRead = 200000, .output = 1000 };
-    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, shortCtx, NO, &p) && p.input == 2 && p.output == 10, @"gpt-6.1-sol à 272 000 tokens d'entrée : contexte court");
-    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, longCtx, NO, &p) && p.input == 4 && p.output == 15 && p.cacheRead == 0.20, @"au-delà : 4 / 15, cache 0,20");
-    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, shortCtx, YES, &p) && p.input == 4 && p.output == 20 && p.cacheRead == 0.20, @"gpt-6.1-sol Fast : 4 / 20, cache 0,20");
-    Check(TMPricesForRequest(@"gpt-5.5", TMCostProviderOpenAI, shortCtx, YES, &p) && p.input == 12.5 && p.output == 75, @"gpt-5.5 Fast : 12,50 / 75");
-    Check(!TMPricesForRequest(@"gpt-9", TMCostProviderOpenAI, shortCtx, NO, &p), @"modèle inconnu : toujours refusé");
+    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, shortCtx, TMServiceTierStandard, 0, &p) && p.input == 2 && p.output == 10, @"gpt-6.1-sol à 272 000 tokens d'entrée : contexte court");
+    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, longCtx, TMServiceTierStandard, 0, &p) && p.input == 4 && p.output == 15 && p.cacheRead == 0.20, @"au-delà : 4 / 15, cache 0,20");
+    Check(TMPricesForRequest(@"gpt-6.1-sol", TMCostProviderOpenAI, shortCtx, TMServiceTierFast, 0, &p) && p.input == 4 && p.output == 20 && p.cacheRead == 0.20, @"gpt-6.1-sol Fast : 4 / 20, cache 0,20");
+    Check(TMPricesForRequest(@"gpt-5.5", TMCostProviderOpenAI, shortCtx, TMServiceTierFast, 0, &p) && p.input == 12.5 && p.output == 75, @"gpt-5.5 Fast : 12,50 / 75");
+    Check(!TMPricesForRequest(@"gpt-9", TMCostProviderOpenAI, shortCtx, TMServiceTierStandard, 0, &p), @"modèle inconnu : toujours refusé");
+    Check(TMPricesForRequest(@"gpt-6.2-sol", TMCostProviderOpenAI, shortCtx, TMServiceTierUltrafast, 1797000000, &p) && p.input == 6 && p.output == 30 && fabs(p.cacheRead - 0.30) < 1e-12,
+          @"gpt-6.2-sol Ultrafast (promotion) : 6 / 30, cache 0,30");
+    Check(TMPricesForRequest(@"gpt-6.2-sol", TMCostProviderOpenAI, shortCtx, TMServiceTierUltrafast, 1803888000, &p) && p.input == 12 && p.output == 60,
+          @"gpt-6.2-sol Ultrafast dès le 1er mars 2027 : 6× le standard");
+    Check(TMPricesForRequest(@"gpt-6.2-sol", TMCostProviderOpenAI, longCtx, TMServiceTierUltrafast, 1797000000, &p) && p.input == 12 && p.output == 45,
+          @"gpt-6.2-sol Ultrafast en contexte long : 12 / 45 (tarif publié)");
+    Check(!TMPricesForRequest(@"gpt-6.3-astra", TMCostProviderOpenAI, shortCtx, TMServiceTierUltrafast, 1797000000, &p),
+          @"Ultrafast sans tarif publié : non tarifé, pas de prix inventé");
+    Check(TMPricesForRequest(@"gpt-6.3-astra", TMCostProviderOpenAI, longCtx, TMServiceTierFast, 0, &p) && p.input == 32 && p.output == 120 && fabs(p.cacheRead - 1.6) < 1e-12,
+          @"gpt-6.3-astra Fast en contexte long : 32 / 120, cache 1,60 (tarif publié)");
+    Check(TMServiceTierFromCodex(@"ultrafast") == TMServiceTierUltrafast && TMServiceTierFromCodex(@"priority") == TMServiceTierFast
+          && TMServiceTierFromCodex(@"default") == TMServiceTierStandard, @"palier Codex reconnu");
 
     Section(@"Journaux — une réponse Claude comptée une fois, Codex requête par requête");
     NSString *dir = NSTemporaryDirectory();

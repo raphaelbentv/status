@@ -1,7 +1,7 @@
 #import "StatusCost.h"
 #import "StatusQuota.h"  // TMNumber
 
-NSString *const TMPricesAsOfDate = @"14 novembre 2026";
+NSString *const TMPricesAsOfDate = @"20 décembre 2026";
 const double TMEurPerUsd = 0.92;            // 1 $ ≈ 0,92 € — taux indicatif du 19 juillet 2026
 NSString *const TMFxAsOfDate = @"19 juillet 2026";
 
@@ -66,7 +66,7 @@ static BOOL TMIsDateSuffix(NSString *suffix) {
 
 BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
     if (![model isKindOfClass:NSString.class] || !model.length) return NO;
-    // Tarifs standard par 1M de tokens, relevés le 14 novembre 2026 sur les pages officielles :
+    // Tarifs standard par 1M de tokens, relevés le 20 décembre 2026 sur les pages officielles :
     //   https://platform.claude.com/docs/en/about-claude/pricing
     //   https://developers.openai.com/api/docs/pricing
     // Modèle inconnu → NO, jamais un prix fabriqué : ses tokens seront comptés à part.
@@ -81,6 +81,10 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
             @"claude-fable-5-2":  @[@8.0,  @40.0, @0.20,  @10.0,   @16.0],
             @"claude-fable-5-1":  @[@10.0, @50.0, @0.25,  @12.50,  @20.0],
             @"claude-fable-5":    @[@10.0, @50.0, @1.0,   @12.50,  @20.0],
+            // Mythos : mêmes tarifs que la Fable de même version (accès restreint).
+            @"claude-mythos-5-2": @[@8.0,  @40.0, @0.20,  @10.0,   @16.0],
+            @"claude-mythos-5-1": @[@10.0, @50.0, @0.25,  @12.50,  @20.0],
+            @"claude-mythos-5":   @[@10.0, @50.0, @1.0,   @12.50,  @20.0],
             @"claude-opus-5-5":   @[@4.0,  @20.0, @0.20,  @5.0,    @8.0],
             @"claude-opus-5":     @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
             @"claude-opus-4-8":   @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
@@ -95,13 +99,19 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
             @"claude-haiku-5-5":  @[@0.10, @0.50, @0.01,  @0.125,  @0.20],
             @"claude-haiku-4-5":  @[@1.0,  @5.0,  @0.1,   @1.25,   @2.0],
             // OpenAI, contexte court (≤ 272 000 tokens d'entrée) ; au-delà, voir TMPricesForRequest.
-            @"gpt-6-astra":       @[@10.0, @50.0, @1.0,   @0, @0],
+            @"gpt-6.3-astra":     @[@8.0,  @40.0, @0.40,  @0, @0],
+            @"gpt-6.2-astra":     @[@8.0,  @40.0, @0.40,  @0, @0],
+            @"gpt-6.2-sol":       @[@2.0,  @10.0, @0.10,  @0, @0],
             @"gpt-6.1-sol":       @[@2.0,  @10.0, @0.10,  @0, @0],
             @"gpt-6.1-terra":     @[@1.0,  @5.0,  @0.05,  @0, @0],
-            @"gpt-5.6-sol":       @[@4.0,  @20.0, @0.4,   @0, @0],
+            @"gpt-6-astra":       @[@10.0, @50.0, @1.0,   @0, @0],
+            @"gpt-6-sol":         @[@2.0,  @10.0, @0.20,  @0, @0],
+            @"gpt-6-luna":        @[@0.10, @0.50, @0.01,  @0, @0],
+            @"gpt-5.6-sol":       @[@5.0,  @30.0, @0.5,   @0, @0],
             @"gpt-5.6-terra":     @[@2.0,  @12.0, @0.2,   @0, @0],
             @"gpt-5.6-luna":      @[@0.2,  @1.2,  @0.02,  @0, @0],
             @"gpt-5.5":           @[@5.0,  @30.0, @0.5,   @0, @0],
+            @"gpt-5.4":           @[@2.5,  @15.0, @0.25,  @0, @0],
             @"gpt-5.3-codex-spark": @[@1.75, @14.0, @0.175, @0, @0],         // relevé de juillet 2026, absent de la page depuis
         };
     });
@@ -125,7 +135,18 @@ static TMPrices TMScalePrices(TMPrices p, double input, double output) {
     return (TMPrices){ p.input * input, p.output * output, p.cacheRead * input, p.cacheWrite * input, p.cacheWrite1h * input };
 }
 
-BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens t, BOOL fast, TMPrices *outPrices) {
+// Multiplicateur du palier Ultrafast, par modèle et date de la requête. 0 = pas de tarif publié :
+// la requête reste alors non tarifée plutôt que chiffrée au mauvais prix.
+static double TMUltrafastFactor(NSString *model, NSTimeInterval epoch) {
+    // GPT-6.2 Astra et Sol : 3× en promotion jusqu'au 28 février 2027 (heure du Pacifique), 6× ensuite.
+    if ([model hasPrefix:@"gpt-6.2-astra"] || [model hasPrefix:@"gpt-6.2-sol"])
+        return epoch < 1803888000 /* 2027-03-01T00:00:00-08:00 */ ? 3 : 6;
+    if ([model hasPrefix:@"gpt-6-astra"] || [model hasPrefix:@"gpt-6.1-sol"]) return 6;
+    return 0;
+}
+
+BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens t, TMServiceTier tier,
+                        NSTimeInterval epoch, TMPrices *outPrices) {
     TMPrices p;
     if (!TMPricesForModel(model, &p)) return NO;
     if (provider == TMCostProviderClaude) {
@@ -134,13 +155,18 @@ BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens t, BO
         if ([model hasPrefix:@"claude-haiku-5-5"] && t.input + t.cacheRead + t.cacheWrite + t.cacheWrite1h > 100000)
             p = TMScalePrices(p, 5, 5);
         // Mode rapide (usage.speed = "fast") : 2× le tarif standard, cache compris.
-        if (fast) p = TMScalePrices(p, 2, 2);
+        if (tier != TMServiceTierStandard) p = TMScalePrices(p, 2, 2);
     } else {
         // Contexte long : plus de 272 000 tokens d'entrée → entrée et cache à 2×, sortie à 1,5×.
         if (t.input > 272000) p = TMScalePrices(p, 2, 1.5);
-        // Palier « Fast » (service_tier priority) : 2× le standard, 2,5× sur gpt-5.5. La page ne
-        // donne pas de tarif Fast en contexte long : on cumule les deux majorations.
-        if (fast) { double k = [model hasPrefix:@"gpt-5.5"] ? 2.5 : 2; p = TMScalePrices(p, k, k); }
+        // Palier « Fast » (service_tier priority) : 2× le standard, 2,5× sur gpt-5.5. Les tarifs Fast
+        // et Ultrafast en contexte long publiés valent bien le multiplicateur appliqué au tarif long.
+        if (tier == TMServiceTierFast) { double k = [model hasPrefix:@"gpt-5.5"] ? 2.5 : 2; p = TMScalePrices(p, k, k); }
+        if (tier == TMServiceTierUltrafast) {
+            double k = TMUltrafastFactor(model, epoch);
+            if (k == 0) return NO;
+            p = TMScalePrices(p, k, k);
+        }
     }
     if (outPrices) *outPrices = p;
     return YES;
@@ -239,7 +265,7 @@ static NSString *TMHourKey(NSTimeInterval epoch) {
 // décide par requête (palier de taille, mode rapide). Un modèle sans tarif connu garde ses tokens
 // et son nom, mais aucune clé `cost` (distingue « pas de prix » de « nul »).
 static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *model,
-                         TMCostProvider provider, NSTimeInterval epoch, BOOL fast) {
+                         TMCostProvider provider, NSTimeInterval epoch, TMServiceTier tier) {
     NSString *hour = TMHourKey(epoch);
     NSString *modelKey = (model.length ? model : @"(inconnu)");
     // OpenAI : cacheRead est un sous-ensemble d'input, il ne s'ajoute pas au volume.
@@ -253,7 +279,7 @@ static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *mod
     entry[@"tokens"] = @([entry[@"tokens"] doubleValue] + tokens);
 
     TMPrices prices;
-    if (model && TMPricesForRequest(model, provider, t, fast, &prices)) {
+    if (model && TMPricesForRequest(model, provider, t, tier, epoch, &prices)) {
         double cost = TMCostForTokens(t, prices, provider);
         entry[@"cost"] = @([entry[@"cost"] doubleValue] + cost);  // absent → 0 → présent : devient tarifé
     }
@@ -273,7 +299,8 @@ NSDictionary *TMScanClaudeLogFile(NSString *path) {
         NSDictionary *message = line[@"message"];
         BOOL fast = [message[@"usage"][@"speed"] isEqual:@"fast"];
         NSString *messageId = [message[@"id"] isKindOfClass:NSString.class] ? message[@"id"] : nil;
-        if (!messageId.length) { TMAccumulate(buckets, t, model, TMCostProviderClaude, TMParseISO(ts), fast); return; }
+        TMServiceTier tier = fast ? TMServiceTierFast : TMServiceTierStandard;
+        if (!messageId.length) { TMAccumulate(buckets, t, model, TMCostProviderClaude, TMParseISO(ts), tier); return; }
         NSString *requestId = [line[@"requestId"] isKindOfClass:NSString.class] ? line[@"requestId"] : @"";
         NSString *key = [NSString stringWithFormat:@"%@|%@", messageId, requestId];
         NSArray *seen = responses[key];
@@ -285,9 +312,15 @@ NSDictionary *TMScanClaudeLogFile(NSString *path) {
     for (NSArray *response in responses.allValues) {
         TMTokens t; [response[0] getValue:&t];
         TMAccumulate(buckets, t, [response[1] length] ? response[1] : nil, TMCostProviderClaude,
-                     [response[2] doubleValue], [response[3] boolValue]);
+                     [response[2] doubleValue], [response[3] boolValue] ? TMServiceTierFast : TMServiceTierStandard);
     }
     return @{ @"buckets": buckets };
+}
+
+TMServiceTier TMServiceTierFromCodex(NSString *serviceTier) {
+    if ([serviceTier isEqual:@"ultrafast"]) return TMServiceTierUltrafast;
+    if ([serviceTier isEqual:@"priority"] || [serviceTier isEqual:@"fast"]) return TMServiceTierFast;
+    return TMServiceTierStandard;
 }
 
 static TMTokens TMCodexTokens(NSDictionary *usage) {
@@ -313,7 +346,7 @@ NSDictionary *TMScanCodexLogFile(NSString *path) {
     NSMutableDictionary *buckets = [NSMutableDictionary dictionary];
     if (!data.length) return @{ @"buckets": buckets };
     const char *bytes = data.bytes; NSUInteger len = data.length, start = 0;
-    NSString *model = nil; NSDictionary *previousTotal = nil; BOOL fast = NO;
+    NSString *model = nil; NSDictionary *previousTotal = nil; TMServiceTier tier = TMServiceTierStandard;
     for (NSUInteger i = 0; i <= len; i++) {
         if (i != len && bytes[i] != '\n') continue;
         NSUInteger lineLen = i - start;
@@ -329,7 +362,7 @@ NSDictionary *TMScanCodexLogFile(NSString *path) {
                 NSString *m = settings ? settings[@"model"] : [line[@"model"] isKindOfClass:NSString.class] ? line[@"model"] : payload[@"model"];
                 if ([m isKindOfClass:NSString.class] && m.length) model = m;
                 if ([settings[@"service_tier"] isKindOfClass:NSString.class])
-                    fast = [@[@"priority", @"fast"] containsObject:settings[@"service_tier"]];
+                    tier = TMServiceTierFromCodex(settings[@"service_tier"]);
                 NSDictionary *info = [payload[@"info"] isKindOfClass:NSDictionary.class] ? payload[@"info"] : nil;
                 NSDictionary *total = [info[@"total_token_usage"] isKindOfClass:NSDictionary.class] ? info[@"total_token_usage"] : nil;
                 if (total && ![total isEqual:previousTotal]) {
@@ -342,7 +375,7 @@ NSDictionary *TMScanCodexLogFile(NSString *path) {
                     previousTotal = total;
                     NSString *ts = [line[@"timestamp"] isKindOfClass:NSString.class] ? line[@"timestamp"] : nil;
                     NSString *tokenModel = [info[@"model"] isKindOfClass:NSString.class] ? info[@"model"] : model;
-                    TMAccumulate(buckets, t, tokenModel, TMCostProviderOpenAI, TMParseISO(ts), fast);
+                    TMAccumulate(buckets, t, tokenModel, TMCostProviderOpenAI, TMParseISO(ts), tier);
                 }
             }
         }
@@ -417,7 +450,7 @@ static void TMMergeBuckets(NSMutableDictionary *dst, NSDictionary *src) {
 // pas migré — les coûts mémorisés d'une version antérieure seraient faux.
 // v4 : rescanner aussi les anciens fichiers pour valoriser les tokens Astra déjà enregistrés.
 // v5 : réponses Claude dédoublonnées, Codex chiffré requête par requête, tarifs de novembre 2026.
-static NSInteger const TMCostCacheVersion = 5;
+static NSInteger const TMCostCacheVersion = 6;  // 6 : tarifs du 20/12/2026, palier Ultrafast
 
 NSDictionary *TMScanTerminalCosts(void) {
     NSDictionary *cache = [NSJSONSerialization JSONObjectWithData:

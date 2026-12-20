@@ -49,11 +49,18 @@ BOOL TMParseCodexTokenCount(NSDictionary *info, TMTokens *outTokens, NSString * 
 // (impossible) de « modèle inconnu ».
 BOOL TMPricesForModel(NSString *model, TMPrices *outPrices);
 
+// Palier de service d'une requête : standard, rapide (usage.speed = "fast" côté Claude,
+// service_tier "priority"/"fast" côté Codex) ou ultrarapide (service_tier "ultrafast", Codex).
+typedef NS_ENUM(NSInteger, TMServiceTier) { TMServiceTierStandard, TMServiceTierFast, TMServiceTierUltrafast };
+TMServiceTier TMServiceTierFromCodex(NSString *serviceTier);
+
 // Tarif réellement applicable à UNE requête : le tarif de base du modèle, majoré selon la taille
 // de la requête (Haiku 5.5 au-delà de 100 000 tokens de prompt, OpenAI au-delà de 272 000 tokens
-// d'entrée) et selon le mode rapide (`fast` : usage.speed = "fast" côté Claude, service_tier
-// "priority" côté Codex). `tokens` suit la sémantique du fournisseur. NO si le modèle est inconnu.
-BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens tokens, BOOL fast, TMPrices *outPrices);
+// d'entrée) et selon le palier de service. `epoch` (instant de la requête) sert aux tarifs datés
+// (promotion Ultrafast de GPT-6.2). `tokens` suit la sémantique du fournisseur. NO si le modèle est
+// inconnu, ou s'il n'a pas de tarif publié pour ce palier.
+BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens tokens, TMServiceTier tier,
+                        NSTimeInterval epoch, TMPrices *outPrices);
 
 // Tranches horaires d'un journal Claude Code / Codex (I/O). Une réponse Claude répétée sur
 // plusieurs lignes n'est comptée qu'une fois ; Codex est chiffré requête par requête.
