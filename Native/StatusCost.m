@@ -1,7 +1,7 @@
 #import "StatusCost.h"
 #import "StatusQuota.h"  // TMNumber
 
-NSString *const TMPricesAsOfDate = @"20 décembre 2026";
+NSString *const TMPricesAsOfDate = @"24 décembre 2026";
 const double TMEurPerUsd = 0.92;            // 1 $ ≈ 0,92 € — taux indicatif du 19 juillet 2026
 NSString *const TMFxAsOfDate = @"19 juillet 2026";
 
@@ -94,7 +94,7 @@ static BOOL TMIsDateSuffix(NSString *suffix) {
 
 BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
     if (![model isKindOfClass:NSString.class] || !model.length) return NO;
-    // Tarifs standard par 1M de tokens, relevés le 20 décembre 2026 sur les pages officielles :
+    // Tarifs standard par 1M de tokens, relevés le 24 décembre 2026 sur les pages officielles :
     //   https://platform.claude.com/docs/en/about-claude/pricing
     //   https://developers.openai.com/api/docs/pricing
     // Modèle inconnu → NO, jamais un prix fabriqué : ses tokens seront comptés à part.
@@ -102,7 +102,7 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         // Claude : écriture de cache 5 min à 1,25× l'input, 1 h à 2×. La lecture de cache n'est plus
-        // un multiple fixe : 0,1× en général, 0,05× sur Opus 5.5 et Sonnet 5.5, 0,025× sur Fable
+        // un multiple fixe : 0,1× en général, 0,05× sur Opus et Sonnet 5.5 et 5.6, 0,025× sur Fable
         // 5.1 et 5.2 — d'où une ligne par version, jamais un tarif hérité de la version précédente.
         // OpenAI : pas d'écriture de cache facturée (colonnes inutilisées, laissées à 0).
         table = @{
@@ -113,12 +113,14 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
             @"claude-mythos-5-2": @[@8.0,  @40.0, @0.20,  @10.0,   @16.0],
             @"claude-mythos-5-1": @[@10.0, @50.0, @0.25,  @12.50,  @20.0],
             @"claude-mythos-5":   @[@10.0, @50.0, @1.0,   @12.50,  @20.0],
+            @"claude-opus-5-6":   @[@4.0,  @20.0, @0.20,  @5.0,    @8.0],
             @"claude-opus-5-5":   @[@4.0,  @20.0, @0.20,  @5.0,    @8.0],
             @"claude-opus-5":     @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
             @"claude-opus-4-8":   @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
             @"claude-opus-4-7":   @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
             @"claude-opus-4-6":   @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
             @"claude-opus-4-5":   @[@5.0,  @25.0, @0.5,   @6.25,   @10.0],
+            @"claude-sonnet-5-6": @[@2.0,  @10.0, @0.10,  @2.50,   @4.0],
             @"claude-sonnet-5-5": @[@2.0,  @10.0, @0.10,  @2.50,   @4.0],
             @"claude-sonnet-5":   @[@2.0,  @10.0, @0.2,   @2.50,   @4.0],    // le tarif d'introduction est devenu le tarif normal
             @"claude-sonnet-4-6": @[@3.0,  @15.0, @0.3,   @3.75,   @6.0],
@@ -143,7 +145,7 @@ BOOL TMPricesForModel(NSString *model, TMPrices *outPrices) {
             @"gpt-5.3-codex-spark": @[@1.75, @14.0, @0.175, @0, @0],         // relevé de juillet 2026, absent de la page depuis
         };
     });
-    // Seul un suffixe de date est toléré. Un simple préfixe ferait hériter « claude-opus-5-6 » du
+    // Seul un suffixe de date est toléré. Un simple préfixe ferait hériter « claude-opus-5-5 » du
     // tarif de « claude-opus-5 » : c'est ainsi que Fable 5.2 et Sonnet 5.5 ont été chiffrés au
     // tarif de leur prédécesseur. Une version inconnue reste « non tarifée », donc visible.
     NSArray<NSNumber *> *prices = table[model];
@@ -191,7 +193,7 @@ BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens t, TM
         // modèles dont le tarif rapide est publié ; ailleurs, la requête reste non tarifée.
         if (tier != TMServiceTierStandard) {
             BOOL published = NO;
-            for (NSString *known in @[@"claude-fable-5-2", @"claude-mythos-5-2", @"claude-opus-5-5", @"claude-opus-5"])
+            for (NSString *known in @[@"claude-fable-5-2", @"claude-mythos-5-2", @"claude-opus-5-6", @"claude-opus-5-5", @"claude-opus-5"])
                 if (TMModelIs(model, known)) published = YES;
             if (!published) return NO;
             p = TMScalePrices(p, 2, 2);
@@ -339,11 +341,20 @@ static void TMAccumulate(NSMutableDictionary *buckets, TMTokens t, NSString *mod
     }
 }
 
+// Empreinte courte (FNV-1a, 64 bits) d'une réponse, pour garder le cache léger.
+static NSString *TMResponseHash(NSString *key) {
+    uint64_t h = 14695981039346656037ULL;
+    for (const char *c = key.UTF8String; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ULL;
+    return [NSString stringWithFormat:@"%016llx", h];
+}
+
 // Un fichier Claude. Claude Code écrit une ligne par bloc de contenu (réflexion, texte, appel
 // d'outil) et répète sur chacune l'usage de la réponse entière : une même réponse (message.id +
 // requestId) apparaît donc deux fois ou plus. Chaque réponse n'est comptée qu'une fois, avec son
 // relevé le plus complet (la sortie grossit pendant le flux).
-static NSDictionary *TMScanClaudeLogData(NSData *data) {
+// Une session reprise ou dupliquée recopie aussi ses réponses passées, à l'identique, dans un autre
+// journal : `owners` (empreinte de réponse → clé du journal qui la compte) les écarte.
+NSDictionary *TMScanClaudeLogData(NSData *data, NSString *logKey, NSMutableDictionary<NSString *, NSString *> *owners) {
     NSMutableDictionary *buckets = [NSMutableDictionary dictionary];
     // clé → [tokens, modèle, instant, rapide, itérations annexes]
     NSMutableDictionary<NSString *, NSArray *> *responses = [NSMutableDictionary dictionary];
@@ -384,16 +395,24 @@ static NSDictionary *TMScanClaudeLogData(NSData *data) {
         responses[key] = @[keepPrevious ? seen[0] : [NSValue valueWithBytes:&t objCType:@encode(TMTokens)],
                            keepPrevious ? seen[1] : (model ?: @""), seen ? seen[2] : @(TMParseISO(ts)), @(anyFast), keptExtras];
     });
-    for (NSArray *response in responses.allValues) {
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (NSString *key in responses) {
+        NSString *hash = TMResponseHash(key), *owner = owners[hash];
+        if (owner && ![owner isEqualToString:logKey]) continue;
+        owners[hash] = logKey;
+        [ids addObject:hash];
+        NSArray *response = responses[key];
         TMTokens t; [response[0] getValue:&t];
         TMAccumulate(buckets, t, [response[1] length] ? response[1] : nil, TMCostProviderClaude,
                      [response[2] doubleValue], [response[3] boolValue] ? TMServiceTierFast : TMServiceTierStandard);
         accumulateExtras(response[4], [response[2] doubleValue]);
     }
-    return @{ @"buckets": buckets };
+    return @{ @"buckets": buckets, @"ids": ids, @"empty": @(responses.count == 0 && buckets.count == 0) };
 }
 
-NSDictionary *TMScanClaudeLogFile(NSString *path) { return TMScanClaudeLogData(TMReadLogData(path)); }
+NSDictionary *TMScanClaudeLogFile(NSString *path) {
+    return TMScanClaudeLogData(TMReadLogData(path), path, [NSMutableDictionary dictionary]);
+}
 
 TMServiceTier TMServiceTierFromCodex(NSString *serviceTier) {
     if ([serviceTier isEqual:@"ultrafast"]) return TMServiceTierUltrafast;
@@ -565,7 +584,8 @@ static void TMMergeBuckets(NSMutableDictionary *dst, NSDictionary *src) {
 // v5 : réponses Claude dédoublonnées, Codex chiffré requête par requête, tarifs de novembre 2026.
 // v6 : tarifs du 20/12/2026, palier Ultrafast, conseiller. v7 : clé stable par session.
 // v8 : version portée par chaque entrée ; purge des copies créées par la v7.
-static NSInteger const TMCostCacheVersion = 8;
+// v9 : tarifs d'Opus et Sonnet 5.6, réponses recopiées d'un journal Claude à l'autre comptées une fois.
+static NSInteger const TMCostCacheVersion = 9;
 
 NSString *TMLogKey(NSString *path, NSString *provider) {
     // Codex déplace une session de sessions/ vers archived_sessions/ et la compresse en .zst : c'est
@@ -601,7 +621,16 @@ NSDictionary *TMRetainUnreadLogs(NSDictionary *scanned, NSDictionary *cached, NS
 NSDictionary *TMScanTerminalCosts(void) {
     NSDictionary *cache = [NSJSONSerialization JSONObjectWithData:
         [NSData dataWithContentsOfFile:TMCostCachePath()] ?: [NSData data] options:0 error:nil];
-    NSDictionary *cachedFiles = [cache[@"files"] isKindOfClass:NSDictionary.class] ? cache[@"files"] : @{};
+    NSMutableDictionary *cachedFiles = [NSMutableDictionary dictionary];
+    if ([cache isKindOfClass:NSDictionary.class] && [cache[@"files"] isKindOfClass:NSDictionary.class]) {
+        // Une entrée mal formée est ignorée : son journal sera relu.
+        [cache[@"files"] enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSDictionary *entry, BOOL *stop) {
+            if (![entry isKindOfClass:NSDictionary.class] || (entry[@"v"] && ![entry[@"v"] isKindOfClass:NSNumber.class])) return;  // sans « v » : cache d'avant la v8
+            if ([entry[@"v"] integerValue] == TMCostCacheVersion && (![entry[@"ids"] isKindOfClass:NSArray.class]
+                || ![entry[@"buckets"] isKindOfClass:NSDictionary.class] || ![entry[@"fp"] isKindOfClass:NSString.class])) return;
+            cachedFiles[key] = entry;
+        }];
+    }
     NSMutableDictionary *files = [NSMutableDictionary dictionary];  // clé stable -> {fp, provider, path, buckets}
 
     NSString *home = NSHomeDirectory();
@@ -621,6 +650,12 @@ NSDictionary *TMScanTerminalCosts(void) {
             chosen[key] = @[path, provider];
         }
     }
+    // Qui compte quelle réponse Claude, d'après le cache — journaux disparus compris.
+    NSMutableDictionary<NSString *, NSString *> *owners = [NSMutableDictionary dictionary];
+    for (NSString *key in cachedFiles) {
+        if ([cachedFiles[key][@"v"] integerValue] != TMCostCacheVersion) continue;
+        for (NSString *hash in cachedFiles[key][@"ids"]) owners[hash] = key;
+    }
     for (NSString *key in chosen) {
         NSString *path = chosen[key][0], *provider = chosen[key][1];
         NSString *fp = TMFileFingerprint(path);
@@ -632,10 +667,12 @@ NSDictionary *TMScanTerminalCosts(void) {
         }
         NSData *data = TMReadLogData(path);
         if (!data) continue;  // illisible : ses coûts mémorisés seront conservés plus bas
-        NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogData(data) : TMScanCodexLogData(data);
+        NSDictionary *parsed = [provider isEqualToString:@"claude"] ? TMScanClaudeLogData(data, key, owners) : TMScanCodexLogData(data);
         // Journal devenu vide ou illisible ligne à ligne (tronqué) : on garde ce qu'on en avait tiré.
-        if ([parsed[@"buckets"] count] == 0 && [prev[@"buckets"] count] > 0) continue;
-        files[key] = @{ @"v": @(TMCostCacheVersion), @"fp": fp, @"provider": provider, @"path": path, @"buckets": parsed[@"buckets"] };
+        // Un journal Claude fait uniquement de copies n'est pas vide : ses tranches le deviennent.
+        BOOL empty = parsed[@"empty"] ? [parsed[@"empty"] boolValue] : [parsed[@"buckets"] count] == 0;
+        if (empty && [prev[@"buckets"] count] > 0) continue;
+        files[key] = @{ @"v": @(TMCostCacheVersion), @"fp": fp, @"provider": provider, @"path": path, @"buckets": parsed[@"buckets"], @"ids": parsed[@"ids"] ?: @[] };
     }
     // Journal disparu (effacé, nettoyé) ou devenu illisible : ses coûts restent comptés tant qu'ils
     // tombent dans la fenêtre affichée. Sans quoi le total baisserait à chaque compression ou ménage.

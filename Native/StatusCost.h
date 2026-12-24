@@ -73,6 +73,11 @@ BOOL TMPricesForRequest(NSString *model, TMCostProvider provider, TMTokens token
 NSDictionary *TMScanClaudeLogFile(NSString *path);
 NSDictionary *TMScanCodexLogFile(NSString *path);
 
+// Même balayage Claude, mais une réponse déjà comptée par un autre journal est écartée. `owners`
+// (empreinte de réponse → clé du journal qui la compte) est lu et complété. Retourne
+// @{ @"buckets", @"ids": empreintes comptées ici, @"empty": aucune réponse, même recopiée }.
+NSDictionary *TMScanClaudeLogData(NSData * _Nullable data, NSString *logKey, NSMutableDictionary<NSString *, NSString *> *owners);
+
 // Somme des coûts des tranches horaires postérieures à `startEpoch`. Pure. Chaque tranche est un
 // nid heure_epoch(chaîne) → modèle → @{ @"cost": prix, @"tokens": total } ; un modèle sans clé
 // `cost` est non tarifé et ne contribue pas au total. Le coût d'une fenêtre = ce total depuis son

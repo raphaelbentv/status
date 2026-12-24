@@ -2525,7 +2525,9 @@ static void TestPriceTable(void) {
     Check(TMPricesForModel(@"gpt-6.1-terra", &p) && p.input == 1 && p.output == 5 && p.cacheRead == 0.05, @"gpt-6.1-terra : 1 / 5, cache 0,05");
     Check(TMPricesForModel(@"claude-haiku-4-5-20251001", &p) && p.output == 5, @"suffixe de date toléré");
     Check(TMPricesForModel(@"gpt-6.1-sol-2026-10-01", &p) && p.output == 10, @"date à tirets tolérée");
-    Check(!TMPricesForModel(@"claude-opus-5-6", &p), @"version inconnue : n'hérite pas du tarif d'opus 5");
+    Check(!TMPricesForModel(@"claude-opus-5-99", &p), @"version inconnue : n'hérite pas du tarif d'opus 5");
+    Check(TMPricesForModel(@"claude-opus-5-6", &p) && p.input == 4 && p.output == 20 && p.cacheRead == 0.20 && p.cacheWrite == 5 && p.cacheWrite1h == 8, @"opus 5.6");
+    Check(TMPricesForModel(@"claude-sonnet-5-6", &p) && p.input == 2 && p.output == 10 && p.cacheRead == 0.10 && p.cacheWrite == 2.5 && p.cacheWrite1h == 4, @"sonnet 5.6");
     Check(!TMPricesForModel(@"claude-fable-5-3", &p), @"version inconnue : n'hérite pas du tarif de fable 5");
     Check(!TMPricesForModel(@"gpt-6.1-sol-mini", &p), @"variante inconnue refusée");
 
@@ -2595,6 +2597,22 @@ static void TestPriceTable(void) {
     CheckEqual(@(claudeTokens), @(2 * 1000010 + 3000), @"deux réponses, pas quatre lignes : tokens comptés une fois");
     CheckEqual(@(cb.count), @2, @"chaque réponse dans la tranche de son heure");
     Check(fabs(TMCostSince(cb, 0) - (2 * (10 * 4 + 1000000 * 0.20) + 3000 * 20) / 1e6) < 1e-9, @"coût : relevé final de chaque réponse, au tarif opus 5.5");
+
+    // Session dupliquée : son journal recopie msg_1 et msg_2, puis ajoute msg_3.
+    NSString *forkLog = writeLog(@"status-cost-claude-fork.jsonl", @[
+        claudeLine(@"msg_1", @"req_1", 1000, @"2026-11-14T10:00:05.000Z"),
+        claudeLine(@"msg_2", @"req_2", 2000, @"2026-11-14T11:30:00.000Z"),
+        claudeLine(@"msg_3", @"req_3", 500, @"2026-11-14T12:00:00.000Z")]);
+    NSData *original = [NSData dataWithContentsOfFile:claudeLog], *fork = [NSData dataWithContentsOfFile:forkLog];
+    NSMutableDictionary *owners = [NSMutableDictionary dictionary];
+    double originalCost = TMCostSince(TMScanClaudeLogData(original, @"a", owners)[@"buckets"], 0);
+    double forkCost = TMCostSince(TMScanClaudeLogData(fork, @"b", owners)[@"buckets"], 0);
+    Check(fabs(forkCost - (10 * 4 + 1000000 * 0.20 + 500 * 20) / 1e6) < 1e-9, @"réponses recopiées d'un autre journal : seule la nouvelle est comptée");
+    Check(fabs(TMCostSince(TMScanClaudeLogData(original, @"a", owners)[@"buckets"], 0) - originalCost) < 1e-9, @"relire un journal garde ses propres réponses");
+    NSDictionary *onlyCopies = TMScanClaudeLogData(original, @"c", owners);
+    Check([onlyCopies[@"buckets"] count] == 0 && ![onlyCopies[@"empty"] boolValue], @"journal fait de copies : rien à compter, mais pas vide");
+    Check([TMScanClaudeLogData(NSData.data, @"d", owners)[@"empty"] boolValue], @"journal vide signalé");
+    [NSFileManager.defaultManager removeItemAtPath:forkLog error:nil];
 
     // Mode rapide annoncé sur un relevé intermédiaire seulement : la réponse reste au tarif rapide.
     NSMutableDictionary *fastFirst = [claudeLine(@"msg_f", @"req_f", 100, @"2026-11-14T10:00:01.000Z") mutableCopy];
