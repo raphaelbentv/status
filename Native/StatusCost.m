@@ -512,6 +512,7 @@ NSData *TMReadLogData(NSString *path) {
     });
     NSData *out = [pipe.fileHandleForReading readDataToEndOfFile];  // avant l'attente : pas de blocage sur un tube plein
     [task waitUntilExit];
+    [pipe.fileHandleForReading closeFile];  // la temporisation retient la tâche 60 s : sans cela, un descripteur par archive
     return task.terminationStatus == 0 ? out : nil;
 }
 
