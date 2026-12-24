@@ -680,10 +680,12 @@ function calendarDays(ts){const day=d=>new Date(d.getFullYear(),d.getMonth(),d.g
 function resetExpiries(reset){
   const credits=Array.isArray(reset.credits)?reset.credits:[];
   if(credits.length){
-    const fmt=ts=>{const days=calendarDays(ts);
+    const fmt=ts=>{const days=calendarDays(ts),at=new Date(ts*1000);
       // L'année n'est écrite que si elle diffère de l'année en cours (« 9 mars 2027 »).
-      const far=new Date(ts*1000).getFullYear()!==new Date().getFullYear();
-      return `${I.date(ts*1000,{day:'numeric',month:'short',...(far?{year:'numeric'}:{})})} (${days<=0?t('d.today'):days===1?t('d.tomorrow'):t('d.inDays',{n:days})})`;};
+      const far=at.getFullYear()!==new Date().getFullYear();
+      // 23:59:59 = la sonde Claude n'a lu qu'une date : aucune heure limite à afficher.
+      const dateOnly=at.getHours()===23&&at.getMinutes()===59&&at.getSeconds()===59;
+      return `${I.date(ts*1000,{day:'numeric',month:'short',...(far?{year:'numeric'}:{}),...(dateOnly?{}:{hour:'2-digit',minute:'2-digit'})})} (${days<=0?t('d.today'):days===1?t('d.tomorrow'):t('d.inDays',{n:days})})`;};
     // « sans expiration » n'a de sens que pour OpenAI (champ explicite) ; une mention Claude non
     // convertie en date est reprise telle quelle, et une ligne sans information est omise.
     const rows=credits.map(c=>{const title=(c.title?esc(c.title)+' · ':'')+(c.usable===false?'<span class="reset-later">'+t('reset.unusable')+'</span> · ':'');
