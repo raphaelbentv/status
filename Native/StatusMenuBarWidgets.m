@@ -310,7 +310,7 @@ NSDictionary *TMWidgetReadout(NSString *widgetId, NSDictionary *snapshot) {
 NSDictionary *TMWidgetReadoutStyled(NSString *widgetId, NSDictionary *snapshot, NSDictionary *style) {
     NSDictionary *readout = TMWidgetReadout(widgetId, snapshot);
     NSArray *items = [style[@"shape"] isEqual:TMBarCustomShape] ? TMBarItemsNormalized(style[@"items"]) : @[];
-    if (!items.count) return readout;
+    if (!TMBarItemsVisible(items)) return readout;
     NSMutableDictionary *full = [readout mutableCopy];
     full[@"items"] = TMBarItemsResolve(items, snapshot);
     return full;

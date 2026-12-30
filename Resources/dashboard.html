@@ -392,7 +392,8 @@ const missingProvider=p=>`<div class="row" style="--provider:${providerColor(p.i
 const secHead=(title,{desc='',end=''}={})=>`<div class="sec-head"><h2>${title}</h2>${desc?`<p title="${desc}">${desc}</p>`:''}${end?`<div class="end">${end}</div>`:''}</div>`;
 function weeklySection(data){
   const chart=weeklyChart(data);
-  return chart?`${secHead(t('weekly.title'),{end:`<button class="button" title="${t('set.export.desc')}" onclick="send('exportHistoryCSV')">${t('cost.export')}</button>`})}<div class="sheet">${chart}</div>`:'';
+  // L'export ne dépend pas de la courbe : un premier relevé suffit.
+  return chart||data.history?.length?`${secHead(t('weekly.title'),{end:`<button class="button" title="${t('set.export.desc')}" onclick="send('exportHistoryCSV')">${t('cost.export')}</button>`})}<div class="sheet">${chart||`<div class="empty">${t('weekly.empty')}</div>`}</div>`:'';
 }
 let accountSort='reset',chosenAccount=null;
 function chooseAccount(id){chosenAccount=id;render();}

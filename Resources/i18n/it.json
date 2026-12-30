@@ -1233,5 +1233,6 @@
  "qs.dial.ticks": "Tacche",
  "qs.dial.half": "Tachimetro",
  "qs.dial.level": "Livello",
- "qs.dial.digits": "Solo cifra"
+ "qs.dial.digits": "Solo cifra",
+ "weekly.empty": "Il grafico apparirà dopo qualche rilevazione."
 }

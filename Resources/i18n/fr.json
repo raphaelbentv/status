@@ -1233,5 +1233,6 @@
  "qs.dial.ticks": "Graduations",
  "qs.dial.half": "Compteur",
  "qs.dial.level": "Niveau",
- "qs.dial.digits": "Chiffre seul"
+ "qs.dial.digits": "Chiffre seul",
+ "weekly.empty": "La courbe apparaîtra après quelques relevés."
 }

@@ -1,7 +1,7 @@
 // StatusPanelInfo — données propres aux popups façon iStat Menus : fréquences et puissance (IOReport),
 // températures par cœur (SMC), processus regroupés par app avec leur icône, GPU et réseau par app,
 // adresses IP. Rien ici ne tourne popup fermé : tout est relevé à la demande, sur une file dédiée,
-// entre -startForWidgets: et -stop.
+// entre -startForNeeds: et -stop.
 //
 // Comme le reste du moniteur : une source muette fait disparaître sa clé, jamais de valeur inventée.
 
@@ -47,16 +47,18 @@ BOOL TMIsIPAddress(NSString * _Nullable text);
 
 #pragma mark - Relevé
 
+// Ce qu'un popup doit relever : les widgets montrés, plus « widget.section » pour les relevés coûteux ou qui
+// sortent du Mac (processus, IP publique), seulement si la section est affichée à ce niveau de détail.
+NSSet<NSString *> *TMPanelNeeds(NSArray<NSString *> *widgetIds, NSInteger level, NSDictionary *_Nullable panels);
+
 @interface TMPanelInfo : NSObject
 // Dernier relevé (sérialisable en JSON). Lu et écrit sur le fil principal.
 @property (nonatomic, readonly, copy) NSDictionary *latest;
 // Appelé sur le fil principal à chaque relevé.
 @property (nonatomic, copy, nullable) void (^onUpdate)(void);
-// Adresse IP publique : seule donnée qui demande un appel réseau (1.1.1.1). NO : jamais demandée.
-@property (nonatomic) BOOL publicIPAllowed;
 
-// Démarre (ou réoriente) le relevé pour ces widgets : cpu, memory, gpu, network, temperature.
-- (void)startForWidgets:(NSArray<NSString *> *)widgetIds;
+// Démarre (ou réoriente) le relevé de ce que le popup montre vraiment (voir TMPanelNeeds).
+- (void)startForNeeds:(NSSet<NSString *> *)needs;
 - (void)stop;
 // À la fermeture de l'app : attend que les processus auxiliaires soient arrêtés.
 - (void)stopAndWait;

@@ -22,6 +22,7 @@ NSArray<NSString *> *TMBarRoles(NSDictionary *item, NSString *_Nullable coreType
 // Briques relues d'une préférence ou d'un message de page : tout ce qui n'est pas dans le catalogue tombe.
 NSArray<NSDictionary *> *TMBarItemsNormalized(id _Nullable raw);
 NSString *_Nullable TMBarAutoHex(NSString *role);                        // couleur d'une série en « Auto », nil = encre de la barre
+BOOL TMBarItemsVisible(NSArray<NSDictionary *> *items);                   // au moins une brique qui se dessine
 BOOL TMBarItemsUseSource(NSArray<NSDictionary *> *items, NSString *source);
 
 #pragma mark - Palettes et alertes

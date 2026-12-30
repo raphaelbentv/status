@@ -3803,6 +3803,15 @@ static void TestBarItems(void) {
             }
         }
     }
+    // Constats de relecture
+    NSDictionary *drain = @{ @"families": @[@{ @"id": @"battery", @"now": @{ @"powerWatts": @-20 }, @"series": @{ @"powerWatts": @[@-10, @-20] } }] };
+    Check([TMBarItemsResolve(TMBarItemsNormalized(@[@{ @"src": @"temperature", @"kind": @"history", @"mode": @"power" }]), drain)[0][@"series"] isEqual:(@[@[@0.5, @1]])], @"puissance en décharge : la courbe suit la valeur");
+    NSArray *blank = TMBarItemsNormalized(@[@{ @"src": @"cpu", @"kind": @"space" }]);
+    Check(!TMBarItemsVisible(blank) && [TMWidgetResolvedShape(TMWidgetReadoutStyled(@"cpu", sample, @{ @"shape": @"custom", @"items": blank }), @"custom") isEqual:@"bars"], @"que des espaces : jamais d'icône invisible");
+    NSSet *full = [NSSet setWithArray:@[@"network", @"network.processes", @"network.publicip"]];
+    Check([TMPanelNeeds(@[@"network"], 1, nil) isEqual:full] && [TMPanelNeeds(@[@"network"], 1, @{ @"network": @{ @"publicip": @[] } }) isEqual:full], @"relevés : tout par défaut, réglage illisible ignoré");
+    Check([TMPanelNeeds(@[@"network"], 0, nil) isEqual:[NSSet setWithObject:@"network"]], @"relevés : résumé sans processus ni IP publique");
+    Check([TMPanelNeeds(@[@"cpu", @"network"], 2, @{ @"network": @{ @"publicip": @NO }, @"cpu": @{ @"processes": @NO, @"publicip": @NO } }) isEqual:([NSSet setWithArray:@[@"cpu", @"network", @"network.processes"]])], @"relevés : sections masquées, relevés coupés");
     // Aspect des quotas
     Check([TMQuotaStyleFromValue(nil) isEqual:(@{ @"layout": @"calendar", @"shape": @"theme", @"dial": @"arcs" })], @"aspect des quotas : défaut");
     Check([TMQuotaStyleFromValue(@{ @"layout": @"bars", @"shape": @4, @"dial": @"zzz", @"x": @"y" }) isEqual:(@{ @"layout": @"bars", @"shape": @"theme", @"dial": @"arcs" })] && !TMQuotaStyleValues(@"x").count, @"aspect des quotas : listes blanches");

@@ -144,6 +144,10 @@ NSArray<NSDictionary *> *TMBarItemsNormalized(id raw) {
     return items;
 }
 
+BOOL TMBarItemsVisible(NSArray<NSDictionary *> *items) {
+    for (NSDictionary *item in items) if (![item[@"kind"] isEqual:@"space"]) return YES;
+    return NO;
+}
 BOOL TMBarItemsUseSource(NSArray<NSDictionary *> *items, NSString *source) {
     for (NSDictionary *item in items) if ([item[@"src"] isEqual:source] && ![item[@"kind"] isEqual:@"space"]) return YES;
     return NO;
@@ -388,7 +392,9 @@ static NSDictionary *TMResolveOne(NSDictionary *item, NSDictionary *snapshot) {
             has = watts != nil; severity = 0;
             value = @[[NSString stringWithFormat:@"%.0f", fabs(watts.doubleValue)], @"W"];
             [parts addObject:TMPart(@"main", TMShare(@(fabs(watts.doubleValue)), 100))];
-            NSArray *raw = TMFamilySeries(snapshot, @"battery", @"powerWatts");
+            // Négative en décharge : c'est l'intensité de l'échange qui se dessine, comme la valeur.
+            NSMutableArray *raw = [NSMutableArray array];
+            for (NSNumber *v in TMFamilySeries(snapshot, @"battery", @"powerWatts")) [raw addObject:@(fabs(v.doubleValue))];
             if (history) [series addObject:TMScaled(raw, 0, MAX(20, TMPeak(raw, points)), points)];
         } else if ([mode isEqual:@"fan"]) {
             has = fan != nil; severity = 0; widest = @"8888";

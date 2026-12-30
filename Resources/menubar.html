@@ -383,6 +383,7 @@ function applyPopupColors(list){
   for(const [k,v] of Object.entries(vars))if(v)root.style.setProperty(k,v);else root.style.removeProperty(k);
   if(own)root.dataset.palette='own';else delete root.dataset.palette;
 }
+const hiddenPage=()=>document.visibilityState==='hidden';
 function renderMenu(data){
   document.documentElement.dataset.theme=data.prefs?.theme||'modern';
   applyPopupColors(data.prefs?.popupColors);
@@ -394,7 +395,8 @@ function renderMenu(data){
   setHTML('#providers',accountsView(accounts,metricOf,level)+(level?apiCredits(data.apiAccounts):''));
   const full=document.querySelector('#full');
   full.hidden=level<3;
-  setHTML('#full',level<3?'':fullView(data));
+  // Popup fermé : courbes et coûts attendent la réouverture (visibilitychange).
+  if(level<3||!hiddenPage())setHTML('#full',level<3?'':fullView(data));
   setHTML('#depth',depthPicker(level));
   document.querySelector('#depth').setAttribute?.('aria-label',t('qd.title'));
   // À voir sans rien déplier : veille coupée par un autre outil, capot fermé resté dans un état incertain.
@@ -473,7 +475,8 @@ window.StatusMenu={sleep(data){if(!lastData)return;lastData={...lastData,tools:{
 // La largeur suit le niveau de détail : la hauteur est remesurée quand le natif l'a appliquée.
 window.addEventListener?.('resize',syncHeight);
 // Keep the "dans X min" countdowns honest between polls.
-setInterval(()=>{if(lastData)renderMenu(lastData)},30000);
+setInterval(()=>{if(lastData&&!hiddenPage())renderMenu(lastData)},30000);
+document.addEventListener('visibilitychange',()=>{if(lastData&&!hiddenPage())renderMenu(lastData)});
 </script>
 </body>
 </html>

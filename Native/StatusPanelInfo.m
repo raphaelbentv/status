@@ -266,6 +266,19 @@ BOOL TMVolumeCanEject(NSURL *url) {
     return external || [values[NSURLVolumeIsEjectableKey] boolValue] || [values[NSURLVolumeIsRemovableKey] boolValue];
 }
 
+NSSet<NSString *> *TMPanelNeeds(NSArray<NSString *> *widgetIds, NSInteger level, NSDictionary *panels) {
+    NSMutableSet *needs = [NSMutableSet setWithArray:widgetIds];
+    if (level < 1) return needs;  // résumé : ni processus ni IP publique à l'écran
+    for (NSString *wid in widgetIds) {
+        NSDictionary *own = [panels isKindOfClass:NSDictionary.class] && [panels[wid] isKindOfClass:NSDictionary.class] ? panels[wid] : @{};
+        for (NSString *section in @[@"processes", @"publicip"]) {
+            id on = own[section];  // absent ou illisible : affiché, comme dans la page
+            if (![on isKindOfClass:NSNumber.class] || [on boolValue]) [needs addObject:[NSString stringWithFormat:@"%@.%@", wid, section]];
+        }
+    }
+    return needs;
+}
+
 @interface TMPanelInfo ()
 @property (nonatomic, readwrite, copy) NSDictionary *latest;
 @end
@@ -295,7 +308,8 @@ BOOL TMVolumeCanEject(NSURL *url) {
     NSDictionary *_public4, *_public6;
     NSTimeInterval _publicAt;
     NSString *_publicFor;
-    BOOL _publicAllowed;
+    NSTimeInterval _nettopStartedAt;
+    NSUInteger _nettopFailures;
 }
 
 - (instancetype)init {
@@ -304,15 +318,13 @@ BOOL TMVolumeCanEject(NSURL *url) {
         _latest = @{};
         _sentIcons = [NSMutableSet set];
         _iconCache = [NSMutableDictionary dictionary];
-        _publicIPAllowed = YES;
     }
     return self;
 }
 
-- (void)startForWidgets:(NSArray<NSString *> *)widgetIds {
+- (void)startForNeeds:(NSSet<NSString *> *)needs {
     NSUInteger generation = ++_generation;
-    NSSet *wanted = [NSSet setWithArray:widgetIds];
-    BOOL allowed = self.publicIPAllowed;
+    NSSet *wanted = [needs copy];
     if (_timer) dispatch_source_cancel(_timer);
     _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
     dispatch_source_set_timer(_timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, NSEC_PER_SEC / 5);
@@ -322,7 +334,7 @@ BOOL TMVolumeCanEject(NSURL *url) {
         typeof(self) self = weakSelf; if (!self) return;
         if (!ticks++) {
             self->_wanted = wanted;
-            self->_publicAllowed = allowed;
+            self->_nettopFailures = 0;
             [self updateNettop];
             // Deuxième point rapproché : les débits et pourcentages arrivent en une demi-seconde.
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), self->_queue, ^{ [weakSelf publishForGeneration:generation]; });
@@ -373,21 +385,20 @@ BOOL TMVolumeCanEject(NSURL *url) {
 
 - (NSDictionary *)collect {
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
-    BOOL cpu = [_wanted containsObject:@"cpu"], memory = [_wanted containsObject:@"memory"];
+    BOOL cpu = [_wanted containsObject:@"cpu"];
     BOOL gpu = [_wanted containsObject:@"gpu"], sensors = [_wanted containsObject:@"temperature"];
     if (cpu || gpu || sensors) {
         NSMutableDictionary *perf = [[self perfValues] mutableCopy];
         [perf addEntriesFromDictionary:[self thermalValuesInto:info detailed:sensors]];
         info[@"perf"] = perf;
     }
-    if (cpu || memory) [self addProcessesTo:info];
+    if ([_wanted containsObject:@"cpu.processes"] || [_wanted containsObject:@"memory.processes"]) [self addProcessesTo:info];
     if (cpu || gpu) {
         NSArray *rows = [self gpuProcesses];
         if (rows) info[@"gpuProcs"] = rows;
     }
     if (sensors || [_wanted containsObject:@"battery"]) {
-        NSArray *devices = [self wirelessDevices];
-        if (devices.count) info[@"devices"] = devices;
+        info[@"devices"] = [self wirelessDevices] ?: @[];  // vide compris : un accessoire déconnecté doit disparaître
     }
     if ([_wanted containsObject:@"disk"]) {
         NSArray *rows = [self diskProcesses];
@@ -675,8 +686,8 @@ static NSString *TMPathForPid(pid_t pid) {
 // plusieurs secondes à chaque fois. Durée bornée (30 relevés, une minute) puis relancé : si Status
 // disparaît sans l'arrêter, un nettop sans limite resterait seul à occuper un cœur.
 - (void)updateNettop {
-    BOOL needed = [_wanted containsObject:@"network"];
-    if (needed == (_nettop != nil)) return;
+    BOOL needed = [_wanted containsObject:@"network.processes"];
+    if (needed == (_nettop != nil) || (needed && _nettopFailures >= 3)) return;
     if (!needed) {
         _nettop.terminationHandler = nil;
         _nettopOutput.readabilityHandler = nil;
@@ -713,11 +724,16 @@ static NSString *TMPathForPid(pid_t pid) {
             self->_nettop = nil;
             self->_nettopOutput.readabilityHandler = nil;
             self->_nettopOutput = nil;
-            [self updateNettop];  // popup toujours ouvert : la relève part tout de suite
+            // Fin normale (une minute) : la relève part tout de suite. Arrêt précoce : on espace, puis on renonce
+            // jusqu'à la prochaine ouverture du popup, plutôt que de le relancer en boucle.
+            if (NSProcessInfo.processInfo.systemUptime - self->_nettopStartedAt > 10) { self->_nettopFailures = 0; [self updateNettop]; return; }
+            self->_nettopFailures++;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * self->_nettopFailures) * NSEC_PER_SEC), owner, ^{ [weakOwner updateNettop]; });
         });
     };
     if (![task launchAndReturnError:nil]) return;
     _nettop = task;
+    _nettopStartedAt = NSProcessInfo.processInfo.systemUptime;
     _nettopOutput = output;
     __weak typeof(self) weakSelf = self;
     dispatch_queue_t queue = _queue;
@@ -769,11 +785,12 @@ static NSString *TMPathForPid(pid_t pid) {
 - (NSDictionary *)networkIdentity {
     NSMutableDictionary *net = [NSMutableDictionary dictionary];
     SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("com.raphael.status"), NULL, NULL);
-    NSString *primary = nil;
+    NSString *primary = nil, *router = @"";
     if (store) {
         for (NSString *key in @[@"State:/Network/Global/IPv4", @"State:/Network/Global/IPv6"]) {
             NSDictionary *global = CFBridgingRelease(SCDynamicStoreCopyValue(store, (__bridge CFStringRef)key));
             if (!primary) primary = global[@"PrimaryInterface"];
+            if ([global[@"Router"] isKindOfClass:NSString.class]) router = [router stringByAppendingFormat:@"|%@", global[@"Router"]];
         }
         CFRelease(store);
     }
@@ -826,10 +843,11 @@ static NSString *TMPathForPid(pid_t pid) {
     NSArray *vpns = [self connectedVPNs];
     if (vpns.count) net[@"vpns"] = vpns;
 
-    [self refreshPublicAddressForInterface:primary signature:[local componentsJoinedByString:@"|"]];
+    // Interface, passerelle et adresses : deux réseaux qui donnent la même adresse privée ne se confondent pas.
+    [self refreshPublicAddressForInterface:primary signature:[NSString stringWithFormat:@"%@%@|%@", primary, router, [local componentsJoinedByString:@"|"]]];
     NSMutableArray *remote = [NSMutableArray array];
     for (NSDictionary *found in @[_public4 ?: @{}, _public6 ?: @{}]) if (found[@"ip"]) [remote addObject:found[@"ip"]];
-    if (_publicAllowed && remote.count) {
+    if ([_wanted containsObject:@"network.publicip"] && remote.count) {
         net[@"publicIPs"] = remote;
         NSString *country = _public4[@"country"] ?: _public6[@"country"];
         if (country.length) net[@"country"] = country;
@@ -864,7 +882,8 @@ static NSString *TMPathForPid(pid_t pid) {
 // Au plus une demande toutes les dix minutes, ou dès que le réseau change. La requête ne porte aucune
 // donnée : le serveur renvoie l'adresse d'où elle vient et le pays correspondant.
 - (void)refreshPublicAddressForInterface:(NSString *)primary signature:(NSString *)signature {
-    if (!_publicAllowed || !primary) return;
+    if (!primary) { _public4 = _public6 = nil; _publicFor = nil; return; }  // hors ligne : l'ancienne adresse ne vaut plus rien
+    if (![_wanted containsObject:@"network.publicip"]) return;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     BOOL moved = ![signature isEqualToString:_publicFor ?: @""];
     if (!moved && _publicAt && now - _publicAt < 600) return;
@@ -888,7 +907,7 @@ static NSString *TMPathForPid(pid_t pid) {
             NSDictionary *found = text ? TMParseTrace(text) : nil;
             dispatch_async(queue, ^{
                 typeof(self) self = weakSelf;
-                if (!self || ![self->_publicFor isEqualToString:signature]) return;  // réseau changé entre-temps
+                if (!self || ![(self->_publicFor ?: @"") isEqualToString:signature]) return;  // réseau changé entre-temps
                 if ([host hasPrefix:@"["]) self->_public6 = found; else self->_public4 = found;
             });
         }] resume];

@@ -1747,6 +1747,7 @@ section('popups — historique, accessoires, disques, actions');
       const want = ['blue', 'pink', 'yellow'].map(k => (new RegExp(`--${k}:(#[0-9a-fA-F]+)`).exec(block)?.[1] || '').toUpperCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3'));
       checkEqual([...body.matchAll(/#[0-9A-F]{6}/g)].map(m => m[0]), want, `palette « thème » : ${id}`);
     } }
+  check(/exportHistoryCSV/.test(dashboard('weeklySection')({ accounts: [], history: [{ t: now, p: {} }] })) && dashboard('weeklySection')({ accounts: [], history: [] }) === '', 'export : proposé dès le premier relevé, même sans courbe');
   // Aspect des quotas : disposition, jauge, cadran
   { const native = readFileSync(join(root, 'Native', 'StatusMenuBarWidgets.m'), 'utf8'), block = native.slice(native.indexOf('*TMQuotaStyleValues(NSString'));
     const list = key => [...new RegExp(`@"${key}": @\\[([^\\]]*)\\]`).exec(block)[1].matchAll(/@"(\w+)"/g)].map(m => m[1]);

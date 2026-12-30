@@ -1079,12 +1079,12 @@ static void TMHidePopoverArrow(NSPopover *popover) {
 
 // Le relevé détaillé (processus, GPU, réseau par app) ne vit que popup ouvert.
 - (void)startPanelInfo {
-    NSArray *ids = [self.currentWidgetId isEqualToString:TMGroupedWidgetId]
-        ? ([self groupedDetailLevel] > 0 ? [self groupedWidgetIds] : @[]) : @[self.currentWidgetId];
-    NSDictionary *network = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetPanelConfig"][@"network"];
-    NSNumber *publicIP = [network isKindOfClass:NSDictionary.class] ? network[@"publicip"] : nil;
-    self.panelInfo.publicIPAllowed = publicIP ? publicIP.boolValue : YES;
-    [self.panelInfo startForWidgets:ids];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    BOOL grouped = [self.currentWidgetId isEqualToString:TMGroupedWidgetId];
+    id own = [defaults dictionaryForKey:@"widgetDetail"][self.currentWidgetId ?: @""];
+    NSInteger level = grouped ? [self groupedDetailLevel] : [own isKindOfClass:NSNumber.class] ? [own integerValue] : 1;
+    NSArray *ids = grouped ? (level > 0 ? [self groupedWidgetIds] : @[]) : self.currentWidgetId ? @[self.currentWidgetId] : @[];
+    [self.panelInfo startForNeeds:TMPanelNeeds(ids, level, [defaults dictionaryForKey:@"widgetPanelConfig"])];
 }
 
 - (void)widgetPopoverDidClose:(NSNotification *)notification {
@@ -2123,6 +2123,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         NSMutableDictionary *config = [([defaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{}) mutableCopy];
         for (NSString *wid in TMMenuBarWidgetIDs()) config[wid] = TMIconSetStyle(config[wid], body[@"family"], wid);
         [defaults setObject:config forKey:@"menuBarWidgetConfig"];
+        [self startSystemMonitor];  // les briques d'une icône de quota pouvaient lire le Mac
         [self refreshQuotaWidgetFamilies];
         [self redrawMenuBarIcons];
     }
@@ -2135,7 +2136,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             NSMutableDictionary *one = [([config[wid] isKindOfClass:NSDictionary.class] ? config[wid] : @{}) mutableCopy];
             NSArray *items = TMBarItemsNormalized(body[@"items"]);
             // Jamais d'icône vide : retirer la dernière brique la remplace par celle de départ.
-            one[@"items"] = items.count ? items : TMBarPresetItems(@"labels", wid);
+            one[@"items"] = TMBarItemsVisible(items) ? items : TMBarPresetItems(@"labels", wid);
             one[@"shape"] = TMBarCustomShape;
             config[wid] = one;
             [defaults setObject:config forKey:@"menuBarWidgetConfig"];
@@ -2226,6 +2227,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             config[wid] = one;
             [NSUserDefaults.standardUserDefaults setObject:config forKey:@"menuBarWidgetConfig"];
             [self.widgetSignatures removeObjectForKey:wid];  // forcer le redessin de ce widget
+            if (body[@"shape"]) [self startSystemMonitor];  // sur mesure ou non : les mesures lues peuvent changer
             [self refreshQuotaWidgetFamilies];        // la forme choisie décide si la série est lue
             [self updateMenuBarWidgetsFromMonitor];  // redessine tout de suite avec le nouveau style
             [self pushData];

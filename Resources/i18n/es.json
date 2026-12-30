@@ -1233,5 +1233,6 @@
  "qs.dial.ticks": "Graduaciones",
  "qs.dial.half": "Velocímetro",
  "qs.dial.level": "Nivel",
- "qs.dial.digits": "Solo la cifra"
+ "qs.dial.digits": "Solo la cifra",
+ "weekly.empty": "La gráfica aparecerá tras algunas lecturas."
 }

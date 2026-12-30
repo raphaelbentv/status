@@ -1233,5 +1233,6 @@
  "qs.dial.ticks": "Tick marks",
  "qs.dial.half": "Speedometer",
  "qs.dial.level": "Level",
- "qs.dial.digits": "Number only"
+ "qs.dial.digits": "Number only",
+ "weekly.empty": "The graph will appear after a few readings."
 }
