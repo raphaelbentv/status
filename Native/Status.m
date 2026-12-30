@@ -14,6 +14,7 @@
 #import "StatusRamCleaner.h"
 #import "StatusSleepInfo.h"
 #import "StatusSystemMonitor.h"
+#import "StatusPanelInfo.h"
 #import "StatusKeyboardLock.h"
 #import "StatusCodexServer.h"
 #import "StatusAccounts.h"
@@ -261,12 +262,17 @@ static NSAttributedString *TMMenuBarTitle(NSString *text, NSString *widthTemplat
                                           NSColor *chosenColor) {
     // Le titre suit la taille des icônes (Réglages › Affichage) : 12 pt à l'échelle 1, arrondi au demi-point.
     NSMutableDictionary *attributes = [@{
-        NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:TMMenuBarTitleFontSize(scale) weight:NSFontWeightMedium]
+        NSFontAttributeName: TMMenuBarFont(TMMenuBarTitleFontSize(scale), NSFontWeightMedium)
     } mutableCopy];
     // En régime normal, laisser macOS choisir la couleur du texte (thème, survol, contraste réduit).
     // On ne l'impose qu'en alerte, pour l'accorder à l'anneau.
     // `chosenColor` : la couleur du widget quand la valeur est seule (aucune image pour la porter).
-    if (severity != TMSeverityNormal) attributes[NSForegroundColorAttributeName] = TMSeverityColor(severity);
+    // Teintes foncées sur barre claire, vives sur barre sombre : l'ambre foncé y devenait un marron illisible.
+    if (severity != TMSeverityNormal) attributes[NSForegroundColorAttributeName] =
+        [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+            BOOL dark = [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
+            return dark ? TMWidgetNamedColor(severity == TMSeverityCritical ? @"red" : @"amber") : TMSeverityColor(severity);
+        }];
     else if (chosenColor) attributes[NSForegroundColorAttributeName] = chosenColor;
     return TMTitleWithReservedWidth(text, widthTemplate, attributes);
 }
@@ -419,6 +425,9 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 // quand une métrique système y est épinglée.
 @property NSDictionary *statusMenuSignature;
 @property NSPopover *widgetPopover;
+@property NSPanel *menuAnchor;                // point d'ancrage invisible des popups, sous leur icône
+@property NSTimeInterval widgetPopoverClosedAt, statusPopoverClosedAt;  // pour qu'un reclic ferme au lieu de rouvrir
+@property TMPanelInfo *panelInfo;           // données propres aux popups des widgets (apps, fréquences, réseau)
 @property WKWebView *widgetWebView;
 @property BOOL widgetWebReady;
 @property (copy) NSString *currentWidgetId;
@@ -447,6 +456,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 @property BOOL dashboardMetricsPrimed, popoverMetricsPrimed, widgetMetricsPrimed;
 @property BOOL dashboardStale;  // payload complet non envoyé car fenêtre cachée
 @property BOOL monitorViewActive;
+@property BOOL toolsViewActive;
+@property (weak) NSButton *statusPopoverButton;
+@property NSRect statusPopoverRect;
+@property NSArray *iconFamilyPreviews;
 @property BOOL macToolsVisible;
 @property BOOL notificationsAuthorized;
 @property TMAwake *awake;
@@ -477,6 +490,7 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     self.updater = [TMUpdater new];
     self.awake = [TMAwake new];
+    TMSetMenuBarFontStyle([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarFont"]);
     self.ramCleaner = [TMRamCleaner new];
     self.lidMode = [TMLidClient new];
     __weak typeof(self) weakSelf = self;
@@ -549,6 +563,7 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     [self buildWindow];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(dashboardWillClose:)
                                              name:NSWindowWillCloseNotification object:self.window];
+    TMSetNetworkRatesInBits([NSUserDefaults.standardUserDefaults boolForKey:@"networkRatesInBits"]);
     [self buildStatusItem];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(statusPopoverDidClose:)
                                              name:NSPopoverDidCloseNotification object:self.statusPopover];
@@ -588,6 +603,7 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
 - (void)applicationWillTerminate:(NSNotification *)notification {
     [self.displayManager wakeAllDisplays];  // un écran éteint retrouve aussi son rétroéclairage
     TMRestoreDisplayGamma();
+    [self.panelInfo stopAndWait];
     [self.lidTimer invalidate];
     [self.lidAutoTimer invalidate];
     [self stopFansForTermination];
@@ -710,7 +726,9 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     self.statusItem.button.action = @selector(toggleStatusPopover:);
     [self installHoverTracking];
 
-    NSRect frame = NSMakeRect(0, 0, 480, MIN(700, NSScreen.mainScreen.visibleFrame.size.height - 80));  // jauges, liste des comptes, capot fermé ; contenu défilant
+    // Hauteur de départ : la page mesure son contenu et la corrige (applyStatusPanelHeight:).
+    double known = [NSUserDefaults.standardUserDefaults doubleForKey:@"statusPanelHeight"];
+    NSRect frame = NSMakeRect(0, 0, [self statusPanelWidth], known >= 120 ? MIN(known, [self maxPanelHeight]) : 420);
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     [configuration.userContentController addScriptMessageHandler:self name:@"native"];
     self.menuWebView = [[WKWebView alloc] initWithFrame:frame configuration:configuration];
@@ -726,10 +744,41 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     controller.preferredContentSize = frame.size;
     self.statusPopover = [NSPopover new];
     self.statusPopover.behavior = NSPopoverBehaviorTransient;
-    self.statusPopover.animates = YES;
+    self.statusPopover.animates = NO;  // la hauteur suit le contenu : animée, elle se déplierait sous le curseur
+    TMHidePopoverArrow(self.statusPopover);
     self.statusPopover.contentSize = frame.size;
     self.statusPopover.contentViewController = controller;
     [self updateStatusMenu];
+}
+
+- (CGFloat)maxPanelHeight { return MAX(240, NSScreen.mainScreen.visibleFrame.size.height - 40); }
+
+// Popup des quotas : 0 éclair, 1 résumé, 2 standard, 3 complet (deux colonnes, avec la courbe et les coûts).
+- (NSInteger)quotaDetailLevel { return TMQuotaDetailFromValue([NSUserDefaults.standardUserDefaults objectForKey:@"quotaPopupDetail"]); }
+- (CGFloat)statusPanelWidth { return TMQuotaPanelWidth([self quotaDetailLevel]); }
+
+- (void)setQuotaDetailLevel:(NSInteger)level {
+    if (level == [self quotaDetailLevel]) return;
+    [NSUserDefaults.standardUserDefaults setInteger:level forKey:@"quotaPopupDetail"];
+    if (self.statusPopover.isShown) {
+        NSSize size = NSMakeSize([self statusPanelWidth], self.statusPopover.contentSize.height);
+        self.statusPopover.contentViewController.preferredContentSize = size;
+        self.statusPopover.contentSize = size;
+        // Le bord gauche reste sous l'icône : l'ancre est recalculée pour la nouvelle largeur.
+        NSButton *button = self.statusPopoverButton ?: self.statusItem.button;
+        [self showPopover:self.statusPopover underRect:NSIsEmptyRect(self.statusPopoverRect) ? button.bounds : self.statusPopoverRect ofButton:button width:size.width];
+    }
+    [self pushData];
+}
+
+- (void)applyStatusPanelHeight:(CGFloat)height {
+    if (height < 80) return;  // page pas encore rendue
+    height = ceil(MIN(height, [self maxPanelHeight]));
+    [NSUserDefaults.standardUserDefaults setDouble:height forKey:@"statusPanelHeight"];
+    if (fabs(self.statusPopover.contentSize.height - height) < 1) return;
+    NSSize size = NSMakeSize([self statusPanelWidth], height);
+    self.statusPopover.contentViewController.preferredContentSize = size;
+    self.statusPopover.contentSize = size;
 }
 
 - (void)closeIconPreviews {
@@ -918,11 +967,10 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
 // Chaque widget a son propre panneau d'info (façon iStat), distinct du popover quota : un WKWebView
 // léger (widget.html) qui affiche le détail focalisé de la métrique cliquée.
 // Largeur du panneau d'info : fixe (le contenu est calibré dessus), contrairement à la hauteur.
-static const CGFloat TMWidgetPanelWidth = 264;
+static const CGFloat TMWidgetPanelWidth = 272;
 static const CGFloat TMWidgetPanelDefaultHeight = 220;
-// Popup regroupé (réglage « Popups des widgets » = Regroupé) : un seul panneau, un peu plus large,
-// pour les cartes de résumé de tous les widgets activés.
-static const CGFloat TMWidgetGroupedPanelWidth = 300;
+// Réseau (adresses IPv6), Capteurs (noms de sondes) et le popup regroupé ont besoin d'un peu plus.
+static const CGFloat TMWidgetWidePanelWidth = 302;
 static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du panneau regroupé (affichage, niveau de détail)
 
 - (BOOL)widgetPopupGrouped {
@@ -944,7 +992,7 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
 }
 
 - (CGFloat)widgetPanelWidthFor:(NSString *)wid {
-    return [wid isEqualToString:TMGroupedWidgetId] ? TMWidgetGroupedPanelWidth : TMWidgetPanelWidth;
+    return [@[TMGroupedWidgetId, @"network", @"temperature"] containsObject:wid ?: @""] ? TMWidgetWidePanelWidth : TMWidgetPanelWidth;
 }
 
 // Clé de mémorisation de la hauteur d'un panneau. Celle du regroupé dépend du niveau et du nombre
@@ -975,6 +1023,66 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
     self.widgetPopover.animates = NO;
     self.widgetPopover.contentSize = frame.size;
     self.widgetPopover.contentViewController = controller;
+    TMHidePopoverArrow(self.widgetPopover);
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(widgetPopoverDidClose:)
+                                             name:NSPopoverDidCloseNotification object:self.widgetPopover];
+    self.panelInfo = [TMPanelInfo new];
+    __weak typeof(self) weakSelf = self;
+    self.panelInfo.onUpdate = ^{ [weakSelf pushPanelInfo]; };
+}
+
+// Les popups pendent sous la barre des menus sans flèche, comme les menus d'iStat. Pas d'API publique
+// pour la masquer : si Apple retire ce réglage, la flèche revient et rien d'autre ne change.
+static void TMHidePopoverArrow(NSPopover *popover) {
+    if ([popover respondsToSelector:NSSelectorFromString(@"setShouldHideAnchor:")])
+        [popover setValue:@YES forKey:@"shouldHideAnchor"];
+}
+
+// Un popover se centre sur son ancre ; un menu s'aligne sur le bord gauche de son icône. Une ancre
+// posée hors de l'icône fait échouer l'ouverture : on ancre donc le popup à une fenêtre invisible de
+// deux points, placée sous la barre là où son milieu doit tomber.
+- (void)showPopover:(NSPopover *)popover underRect:(NSRect)rect ofButton:(NSButton *)button width:(CGFloat)width {
+    NSRect icon = [button.window convertRectToScreen:[button convertRect:rect toView:nil]];
+    if (!self.menuAnchor) {
+        self.menuAnchor = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 2, 2)
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+        self.menuAnchor.opaque = NO;
+        self.menuAnchor.backgroundColor = NSColor.clearColor;
+        self.menuAnchor.hasShadow = NO;
+        self.menuAnchor.ignoresMouseEvents = YES;
+        self.menuAnchor.level = NSStatusWindowLevel;
+        self.menuAnchor.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    }
+    NSRect screen = (button.window.screen ?: NSScreen.mainScreen).frame;
+    CGFloat left = MIN(NSMinX(icon) - 9, NSMaxX(screen) - width - 4);  // jamais hors de l'écran à droite
+    [self.menuAnchor setFrame:NSMakeRect(round(MAX(NSMinX(screen) + 4, left) + width / 2) - 1, NSMinY(button.window.frame), 2, 2) display:NO];
+    [self.menuAnchor orderFrontRegardless];
+    [popover showRelativeToRect:self.menuAnchor.contentView.bounds ofView:self.menuAnchor.contentView preferredEdge:NSRectEdgeMinY];
+}
+
+// Le relevé détaillé (processus, GPU, réseau par app) ne vit que popup ouvert.
+- (void)startPanelInfo {
+    NSArray *ids = [self.currentWidgetId isEqualToString:TMGroupedWidgetId]
+        ? ([self groupedDetailLevel] > 0 ? [self groupedWidgetIds] : @[]) : @[self.currentWidgetId];
+    NSDictionary *network = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetPanelConfig"][@"network"];
+    NSNumber *publicIP = [network isKindOfClass:NSDictionary.class] ? network[@"publicip"] : nil;
+    self.panelInfo.publicIPAllowed = publicIP ? publicIP.boolValue : YES;
+    [self.panelInfo startForWidgets:ids];
+}
+
+- (void)widgetPopoverDidClose:(NSNotification *)notification {
+    (void)notification;
+    self.widgetPopoverClosedAt = NSProcessInfo.processInfo.systemUptime;
+    [self.panelInfo stop];
+}
+
+- (void)pushPanelInfo {
+    if (!self.widgetWebReady || !self.widgetPopover.isShown) return;
+    NSDictionary *payload = @{ @"panel": self.panelInfo.latest ?: @{}, @"icons": [self.panelInfo iconsIncludingSent:NO] };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    if (!data) return;
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    [self.widgetWebView evaluateJavaScript:[NSString stringWithFormat:@"window.StatusWidget && window.StatusWidget.panel(%@);", json] completionHandler:nil];
 }
 
 // Hauteur du panneau = hauteur réelle de son contenu, mesurée par la page et poussée ici. Une
@@ -982,8 +1090,7 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
 // des processus n'apparaissait jamais) tout en laissant du vide sous les courts.
 - (void)applyWidgetPanelHeight:(CGFloat)height forWidget:(NSString *)wid {
     if (height < 80) return;  // mesure aberrante (page pas encore rendue) : on garde l'existante
-    CGFloat maxHeight = MAX(240, NSScreen.mainScreen.visibleFrame.size.height - 40);
-    height = ceil(MIN(height, maxHeight));
+    height = ceil(MIN(height, [self maxPanelHeight]));
     NSString *heightKey = wid ? [self panelHeightKeyFor:wid] : nil;
     if (heightKey) {
         self.widgetPanelHeights[heightKey] = @(height);
@@ -1035,7 +1142,7 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
     NSMutableDictionary *fan = [[self fanModePayload] mutableCopy];
     fan[@"service"] = self.lidMode.snapshot ?: @{};
     payload[@"fan"] = fan;
-    payload[@"processes"] = self.topProcesses ?: @[];  // top consommateurs, pour les panneaux CPU/Mémoire
+    payload[@"bits"] = @([NSUserDefaults.standardUserDefaults boolForKey:@"networkRatesInBits"]);
     payload[@"intervalSeconds"] = @([self metricsInterval]);  // cadence des séries : graduations du niveau « hyper détaillé »
     return payload;
 }
@@ -1044,7 +1151,13 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
 // font qu'actualiser les données).
 - (void)pushWidgetMetrics {
     if (!self.widgetWebReady || !self.currentWidgetId) return;
-    NSData *data = [NSJSONSerialization dataWithJSONObject:[self widgetMetricsPayload] options:0 error:nil];
+    NSMutableDictionary *full = [[self widgetMetricsPayload] mutableCopy];
+    full[@"panel"] = self.panelInfo.latest ?: @{};
+    full[@"icons"] = [self.panelInfo iconsIncludingSent:YES];
+    // 24 h en 78 tranches : autant de barres qu'une carte en contient.
+    full[@"log"] = TMHistoryBuckets(self.metricsLog ?: @[], @[@"cpu", @"ram", @"gpu", @"temp", @"batt", @"rx", @"tx"], 78,
+                                    NSDate.date.timeIntervalSince1970, TMLongHistoryMaxAge);
+    NSData *data = [NSJSONSerialization dataWithJSONObject:full options:0 error:nil];
     NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     // Popup regroupé : l'icône cliquée n'est transmise qu'une fois (3e argument), pour que la page défile
     // jusqu'à sa section — un rafraîchissement dû à un réglage ne doit pas la faire re-défiler.
@@ -1087,6 +1200,7 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
     // pas un panneau moniteur — widget.html ne saurait rien en dire de plus.
     if (TMWidgetUsesAccounts(wid)) {
         if (self.statusPopover.shown) { [self.statusPopover close]; return; }
+        if (NSProcessInfo.processInfo.systemUptime - self.statusPopoverClosedAt < 0.25) return;
         [self showPopoverFromButton:sender rect:anchor];
         return;
     }
@@ -1102,6 +1216,10 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
         [self pushWidgetMetrics];
         return;
     }
+    // Cliquer l'icône d'un popup ouvert le ferme d'abord (clic hors du popup) : ce même clic ne doit pas
+    // le rouvrir dans la foulée.
+    if ([self.currentWidgetId isEqual:panelId] && (!grouped || [self.groupedFocusId isEqual:wid])
+        && NSProcessInfo.processInfo.systemUptime - self.widgetPopoverClosedAt < 0.25) return;
     [self ensureWidgetPopover];
     self.currentWidgetId = panelId;
     self.groupedFocusId = grouped ? wid : nil;
@@ -1113,7 +1231,8 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
     self.widgetPopover.contentViewController.preferredContentSize = size;
     self.widgetPopover.contentSize = size;
     [self pushWidgetMetrics];  // remplit avant l'affichage si le web est prêt
-    [self.widgetPopover showRelativeToRect:anchor ofView:sender preferredEdge:NSRectEdgeMinY];
+    [self showPopover:self.widgetPopover underRect:anchor ofButton:sender width:size.width];
+    if (self.widgetPopover.isShown) [self startPanelInfo];
 }
 
 // Redessine chaque widget depuis un snapshot moniteur. Les styles « bars »/« pie » posent la
@@ -1199,7 +1318,9 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
             item.button.attributedTitle = [[NSAttributedString alloc] initWithString:@""];
             item.button.imagePosition = NSImageOnly;
         }
-        item.button.accessibilityLabel = TMMenuBarWidgetLabel(wid);
+        // La valeur est dans le dessin : VoiceOver la lit ici.
+        NSString *spoken = [readout[@"hasValue"] boolValue] && [readout[@"value"] isKindOfClass:NSString.class] ? readout[@"value"] : @"";
+        item.button.accessibilityLabel = spoken.length ? [NSString stringWithFormat:@"%@, %@", TMMenuBarWidgetLabel(wid), spoken] : TMMenuBarWidgetLabel(wid);
         item.button.image.accessibilityDescription = TMMenuBarWidgetLabel(wid);
     }];
 }
@@ -1286,9 +1407,10 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
     self.statusMenuSignature=signature;
     // One native item keeps the two independently configured icons adjacent, even near a notch.
     NSImage *left=TMProviderGauge(openAIStyle,a,YES), *right=TMProviderGauge(claudeStyle,c,NO);
-    NSImage *pair=[NSImage imageWithSize:NSMakeSize(44,18) flipped:NO drawingHandler:^BOOL(NSRect rect){
-        [left drawInRect:NSMakeRect(0,0,18,18)];
-        [right drawInRect:NSMakeRect(26,0,18,18)];
+    CGFloat lw=left.size.width, rw=right.size.width;
+    NSImage *pair=[NSImage imageWithSize:NSMakeSize(lw+8+rw,18) flipped:NO drawingHandler:^BOOL(NSRect rect){
+        [left drawInRect:NSMakeRect(0,0,lw,18)];
+        [right drawInRect:NSMakeRect(lw+8,0,rw,18)];
         return YES;
     }];
     pair.template=NO;
@@ -1301,6 +1423,26 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
 }
 
 #pragma mark - Taille et espacement des icônes
+
+- (void)redrawMenuBarIcons {
+    [self.widgetSignatures removeAllObjects];
+    self.widgetBarSignature = nil;
+    [self updateMenuBarWidgetsFromMonitor];
+    [self pushData];
+}
+
+// Aperçus des familles pour les Réglages, dessinés une fois par police.
+- (NSArray *)iconFamiliesPayload {
+    if (!self.iconFamilyPreviews) {
+        NSMutableArray *list = [NSMutableArray array];
+        for (NSString *family in TMIconFamilies()) {
+            NSString *png = [TMIconFamilyPreview(family) base64EncodedStringWithOptions:0];
+            if (png) [list addObject:@{ @"id": family, @"src": [@"data:image/png;base64," stringByAppendingString:png] }];
+        }
+        self.iconFamilyPreviews = list;
+    }
+    return self.iconFamilyPreviews;
+}
 
 - (CGFloat)menuBarIconScale {
     return TMMenuBarIconScaleFromValue([NSUserDefaults.standardUserDefaults objectForKey:@"menuBarIconScale"]);
@@ -1396,13 +1538,16 @@ static NSString *const TMGroupedWidgetId = @"grouped";  // identifiant du pannea
 }
 
 - (void)showPopoverFromButton:(NSButton *)button rect:(NSRect)rect {
-    [self.statusPopover showRelativeToRect:rect ofView:button preferredEdge:NSRectEdgeMinY];
+    self.statusPopoverButton = button; self.statusPopoverRect = rect;
+    [self showPopover:self.statusPopover underRect:rect ofButton:button width:[self statusPanelWidth]];
+    if ([self quotaDetailLevel] == 3) [self pushData];  // historique et coûts, absents tant que le popup est fermé
     [self startSystemMonitor];
     [self refresh:nil];
 }
 
 - (void)statusPopoverDidClose:(NSNotification *)notification {
     (void)notification;
+    self.statusPopoverClosedAt = NSProcessInfo.processInfo.systemUptime;
     [self startSystemMonitor];
 }
 
@@ -1630,7 +1775,6 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
 }
 
 - (void)toggleStatusPopover:(id)sender {
-    (void)sender;
     [self.hoverOpenTimer invalidate];
     self.hoverOpenTimer = nil;
     // Un clic transforme un aperçu survolé en popover épinglé : il ne doit plus se fermer tout seul.
@@ -1642,11 +1786,13 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         [self.statusPopover close];
         return;
     }
+    if (sender && NSProcessInfo.processInfo.systemUptime - self.statusPopoverClosedAt < 0.25) return;  // reclic : fermer suffit
     [self showStatusPopover];
 }
 
 - (void)openDashboard:(id)sender {
     [self.statusPopover close];
+    [self.widgetPopover close];
     [self.window makeKeyAndOrderFront:nil];
     if (self.dashboardStale) [self pushData];
     [NSApp activateIgnoringOtherApps:YES];
@@ -1704,7 +1850,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         static NSSet<NSString *> *validThemes;
         static dispatch_once_t onceToken;
         dispatch_once(&onceToken, ^{
-            validThemes = [NSSet setWithArray:@[@"blueprint", @"phosphore", @"synthwave", @"circuit", @"holograme", @"ion",
+            validThemes = [NSSet setWithArray:@[@"modern", @"blueprint", @"phosphore", @"synthwave", @"circuit", @"holograme", @"ion",
                                                     @"moderne", @"dark", @"neon", @"bento", @"widget"]];
         });
         NSString *value = [body[@"value"] isKindOfClass:NSString.class] ? body[@"value"] : @"";
@@ -1800,6 +1946,83 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : self.currentWidgetId;
         [self applyWidgetPanelHeight:[body[@"height"] doubleValue] forWidget:wid];
     }
+    if ([action isEqualToString:@"setQuotaDetail"] && [body[@"level"] isKindOfClass:NSNumber.class])
+        [self setQuotaDetailLevel:TMQuotaDetailFromValue(body[@"level"])];
+    if ([action isEqualToString:@"resizeStatusPanel"]) [self applyStatusPanelHeight:[body[@"height"] doubleValue]];
+    // Clic sur une app d'un popup : la montrer ou la quitter. La page ne donne qu'un chemin ; seule une app
+    // ouverte à ce chemin exact est concernée, et « quitter » reste une demande (elle peut proposer
+    // d'enregistrer, ou refuser).
+    if ([action isEqualToString:@"panelAppAction"]) {
+        NSString *path = [body[@"path"] isKindOfClass:NSString.class] ? body[@"path"] : @"";
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (![app.bundleURL.path isEqualToString:path] || [app isEqual:NSRunningApplication.currentApplication]) continue;
+            if ([body[@"op"] isEqual:@"quit"]) [app terminate];
+            else if ([body[@"op"] isEqual:@"show"]) { [self.widgetPopover close]; [app activateWithOptions:NSApplicationActivateAllWindows]; break; }
+        }
+    }
+    if ([action isEqualToString:@"copyAddress"] && TMIsIPAddress(body[@"value"])) {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:body[@"value"] forType:NSPasteboardTypeString];
+    }
+    // Éjection : revérifiée ici (volume externe ou amovible, jamais le disque de démarrage).
+    if ([action isEqualToString:@"ejectVolume"] && [body[@"path"] isKindOfClass:NSString.class]) {
+        NSURL *volume = [NSURL fileURLWithPath:body[@"path"] isDirectory:YES];
+        if (TMVolumeCanEject(volume)) {
+            __weak typeof(self) weakSelf = self;
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                NSError *error = nil;
+                BOOL done = [NSWorkspace.sharedWorkspace unmountAndEjectDeviceAtURL:volume error:&error];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSData *data = [NSJSONSerialization dataWithJSONObject:@{ @"path": volume.path, @"ok": @(done) } options:0 error:nil];
+                    [weakSelf.widgetWebView evaluateJavaScript:[NSString stringWithFormat:@"window.StatusWidget && window.StatusWidget.ejected(%@);",
+                        [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]] completionHandler:nil];
+                });
+            });
+        }
+    }
+    if ([action isEqualToString:@"setNetworkBits"] && [body[@"on"] isKindOfClass:NSNumber.class]) {
+        [NSUserDefaults.standardUserDefaults setBool:[body[@"on"] boolValue] forKey:@"networkRatesInBits"];
+        TMSetNetworkRatesInBits([body[@"on"] boolValue]);
+        [self updateMenuBarWidgetsFromMonitor];
+        [self pushWidgetMetrics];
+        [self pushData];
+    }
+    // « Disposition iStat » : Processeur, Mémoire, Capteurs, Réseau, chacun son popup. Les icônes de
+    // quotas et de crédits déjà choisies restent, à la suite ; formes et couleurs ne changent pas.
+    // Famille d'icônes : même dessin pour tous les widgets, couleurs neutres. L'icône des quotas garde le sien, et
+    // les autres réglages d'un widget (compte API choisi…) sont conservés.
+    if ([action isEqualToString:@"applyIconFamily"] && [TMIconFamilies() containsObject:body[@"family"] ?: @""]) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSMutableDictionary *config = [([defaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{}) mutableCopy];
+        for (NSString *wid in TMMenuBarWidgetIDs()) config[wid] = TMMatchedIconStyle(config[wid], body[@"family"]);
+        [defaults setObject:config forKey:@"menuBarWidgetConfig"];
+        [self redrawMenuBarIcons];
+    }
+    if ([action isEqualToString:@"setMenuBarFont"] && [TMMenuBarFontStyles() containsObject:body[@"value"] ?: @""]) {
+        [NSUserDefaults.standardUserDefaults setObject:body[@"value"] forKey:@"menuBarFont"];
+        TMSetMenuBarFontStyle(body[@"value"]);
+        self.iconFamilyPreviews = nil;
+        [self redrawMenuBarIcons];
+    }
+    if ([action isEqualToString:@"applyClassicLayout"]) {
+        NSMutableArray *widgets = [@[@"cpu", @"memory", @"temperature", @"network"] mutableCopy];
+        for (NSString *wid in [self enabledWidgets]) if (![widgets containsObject:wid]) [widgets addObject:wid];
+        [NSUserDefaults.standardUserDefaults setObject:widgets forKey:@"menuBarWidgets"];
+        [NSUserDefaults.standardUserDefaults setObject:@"separate" forKey:@"widgetPopupMode"];
+        [self.widgetPopover close];
+        [self reorderMenuBarWidgets];
+        [self startSystemMonitor];
+        [self pushData];
+    }
+    // Raccourcis du pied des popups : liste blanche, jamais un chemin venu de la page.
+    if ([action isEqualToString:@"openPanelApp"]) {
+        NSString *path = [body[@"id"] isKindOfClass:NSString.class] ? TMPanelApps()[body[@"id"]] : nil;
+        if (path) {
+            [self.widgetPopover close];
+            [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:path]
+                                                configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:nil];
+        }
+    }
     if ([action isEqualToString:@"setMenuBarWidget"]) {
         NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : nil;
         if (wid) {
@@ -1856,6 +2079,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             one[section] = @([body[@"on"] boolValue]);
             config[wid] = one;
             [NSUserDefaults.standardUserDefaults setObject:config forKey:@"widgetPanelConfig"];
+            if (self.widgetPopover.isShown) [self startPanelInfo];  // section réseau coupée : plus de demande d'IP publique
             [self pushWidgetMetrics];  // rafraîchit le panneau ouvert avec le nouveau contenu
             [self pushData];
         }
@@ -1890,6 +2114,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             NSMutableDictionary *detail = [([NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetDetail"] ?: @{}) mutableCopy];
             detail[wid] = @(level);
             [NSUserDefaults.standardUserDefaults setObject:detail forKey:@"widgetDetail"];
+            if (self.widgetPopover.isShown) [self startPanelInfo];
             [self pushWidgetMetrics];  // rafraîchit le panneau ouvert au nouveau niveau
         }
     }
@@ -1964,6 +2189,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
     }
     if ([action isEqualToString:@"setMonitorVisible"]) {
         self.monitorViewActive = [body[@"visible"] boolValue];
+        self.toolsViewActive = [body[@"tools"] boolValue];  // liste de ce qui retient la veille
         [self startSystemMonitor];
     }
     if ([action isEqualToString:@"setMacToolsVisible"]) {
@@ -2024,7 +2250,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
     }
     if ([action isEqualToString:@"showLidMode"]) {
         [self openDashboard:nil];
-        [self.webView evaluateJavaScript:@"settingsTab='system'; goToView('settings');" completionHandler:nil];
+        [self.webView evaluateJavaScript:@"goToView('tools');" completionHandler:nil];
     }
     if ([action isEqualToString:@"cleanRam"]) [self cleanRam];
     if ([action isEqualToString:@"toggleAwake"]) {
@@ -2096,6 +2322,9 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             @"apiRefreshIntervalSeconds": @([self apiRefreshIntervalSeconds]),
             @"providerMenuMetrics":@{@"openai":[self metricForProvider:@"openai"],@"claude":[self metricForProvider:@"claude"]},
             @"providerIconStyles":@{@"openai":[self iconStyleForProvider:@"openai"],@"claude":[self iconStyleForProvider:@"claude"]},
+            @"quotaDetail": @([self quotaDetailLevel]),
+            @"iconFamilies": [self iconFamiliesPayload],
+            @"menuBarFont": TMMenuBarFontStyleFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarFont"]),
             @"menuBarIconColor": [NSUserDefaults.standardUserDefaults stringForKey:@"menuBarIconColor"] ?: @"auto",
             @"systemMenuBarSpacing": TMSystemSpacingPresetFor(TMReadSystemStatusItemPref(@"NSStatusItemSpacing"),
                                                                  TMReadSystemStatusItemPref(@"NSStatusItemSelectionPadding")),
@@ -2109,6 +2338,7 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             @"extraDimming": @(TMExtraDimmingEnabled()),
             @"menuBarWidgets": [NSUserDefaults.standardUserDefaults arrayForKey:@"menuBarWidgets"] ?: @[],
             @"menuBarWidgetConfig": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{},
+            @"networkRatesInBits": @([NSUserDefaults.standardUserDefaults boolForKey:@"networkRatesInBits"]),
             @"widgetPanelConfig": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetPanelConfig"] ?: @{},
             @"widgetElementColors": [self widgetElementColorsPayload],
             @"widgetPopupMode": [self widgetPopupGrouped] ? @"grouped" : @"separate",
@@ -2513,7 +2743,9 @@ static NSNumber *TMFanInteger(id value) {
     }
     if (self.menuWebReady) {
         NSMutableDictionary *menu = [payload mutableCopy];
-        [menu removeObjectsForKeys:@[@"history", @"metricsLog", @"costs"]];
+        [menu removeObjectForKey:@"metricsLog"];
+        // Volumineux, et lus seulement par le niveau complet.
+        if (!(self.statusPopover.isShown && [self quotaDetailLevel] == 3)) [menu removeObjectsForKeys:@[@"history", @"costs"]];
         NSData *menuData = [NSJSONSerialization dataWithJSONObject:menu options:0 error:nil];
         NSString *json = [[NSString alloc] initWithData:menuData encoding:NSUTF8StringEncoding];
         NSString *script = [NSString stringWithFormat:@"window.StatusMenu && window.StatusMenu.update(%@);", json];
@@ -2544,7 +2776,7 @@ static NSNumber *TMFanInteger(id value) {
 
 // Au plus un relevé toutes les 10 s, et seulement quand le panneau Système ou le popup est visible.
 - (BOOL)sleepSurfaceVisible {
-    return (self.webReady && self.window.isVisible && self.monitorViewActive)
+    return (self.webReady && self.window.isVisible && (self.monitorViewActive || self.toolsViewActive))
         || (self.menuWebReady && self.statusPopover.isShown);
 }
 
@@ -2738,14 +2970,12 @@ static NSDictionary *TMAlertDefaults(void) {
 
     BOOL dashboardVisible = self.webReady && self.window.isVisible && self.monitorViewActive;
     BOOL popoverVisible = self.menuWebReady && self.statusPopover.isShown && self.macToolsVisible;
-    BOOL widgetVisible = self.widgetPopover.isShown && self.widgetWebReady;  // panneau d'info d'un widget
     if (!dashboardVisible) self.dashboardMetricsPrimed = NO;  // fermée : le prochain envoi réamorce
     if (!popoverVisible) self.popoverMetricsPrimed = NO;
     BOOL menuBarWantsSystem = [[NSUserDefaults.standardUserDefaults stringForKey:@"menuBarMetric"] hasPrefix:@"system:"];
     if (menuBarWantsSystem) [self updateStatusMenu];
-    // Le relevé des processus alimente aussi les panneaux CPU/Mémoire des widgets : on l'active dès
-    // qu'une surface qui en a besoin est visible.
-    if (!dashboardVisible && !widgetVisible) {
+    // Seul le tableau de bord lit cette liste : les popups des widgets ont leur propre relevé (TMPanelInfo).
+    if (!dashboardVisible) {
         self.previousProcessSample = nil;
         if (popoverVisible) [self pushMetrics:snapshot dashboard:NO popover:YES];
         return;

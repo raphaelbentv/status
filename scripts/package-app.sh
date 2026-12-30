@@ -12,15 +12,15 @@ mkdir -p "$ROOT/work" "$ROOT/outputs"
 SPARKLE="$ROOT/vendor/Sparkle"
 clang -fobjc-arc -O2 -I "$ROOT/Native" -F "$SPARKLE" -Wl,-rpath,@executable_path/../Frameworks \
   -framework Sparkle -framework Cocoa -framework WebKit -framework Security \
-  -framework ServiceManagement -framework UserNotifications -framework IOKit \
+  -framework ServiceManagement -framework UserNotifications -framework IOKit -framework SystemConfiguration -framework CoreWLAN \
   "$ROOT/Native/Status.m" "$ROOT/Native/StatusLidClient.m" "$ROOT/Native/StatusLidAuto.m" "$ROOT/Native/StatusLidProtocol.m" "$ROOT/Native/StatusMachine.m" "$ROOT/Native/StatusFanCurve.m" "$ROOT/Native/StatusQuota.m" "$ROOT/Native/StatusAccounts.m" "$ROOT/Native/StatusApiCredits.m" \
   "$ROOT/Native/StatusClaudeSession.m" "$ROOT/Native/StatusClaudeBridge.m" "$ROOT/Native/StatusAwake.m" "$ROOT/Native/StatusRamCleaner.m" "$ROOT/Native/StatusSleepInfo.m" \
-  "$ROOT/Native/StatusSystemMonitor.m" "$ROOT/Native/StatusKeyboardLock.m" \
+  "$ROOT/Native/StatusSystemMonitor.m" "$ROOT/Native/StatusPanelInfo.m" "$ROOT/Native/StatusKeyboardLock.m" \
   "$ROOT/Native/StatusCodexServer.m" "$ROOT/Native/StatusCost.m" \
   "$ROOT/Native/StatusFx.m" "$ROOT/Native/StatusDisplays.m" "$ROOT/Native/StatusMenuBarWidgets.m" "$ROOT/Native/StatusI18n.m" "$ROOT/Native/StatusUpdater.m" -o "$BUILD"
 
 rm -rf "$OUTPUT"
-mkdir -p "$OUTPUT/Contents/MacOS" "$OUTPUT/Contents/Resources/fonts" "$OUTPUT/Contents/Resources/themes"
+mkdir -p "$OUTPUT/Contents/MacOS" "$OUTPUT/Contents/Resources/themes"
 cp "$BUILD" "$OUTPUT/Contents/MacOS/Status"
 cp "$ROOT/Resources/Info.plist" "$OUTPUT/Contents/Info.plist"
 # Flux de mises à jour de remplacement (tests de bout en bout sur un serveur local).
@@ -42,12 +42,13 @@ cp "$ROOT/Resources/dashboard.html" "$OUTPUT/Contents/Resources/dashboard.html"
 cp "$ROOT/Resources/menubar.html" "$OUTPUT/Contents/Resources/menubar.html"
 cp "$ROOT/Resources/widget.html" "$OUTPUT/Contents/Resources/widget.html"
 cp "$ROOT/Resources/themes.css" "$OUTPUT/Contents/Resources/themes.css"
+cp "$ROOT/Resources/popup.css" "$ROOT/Resources/popup-themes.css" "$OUTPUT/Contents/Resources/"
 cp "$ROOT/Resources/i18n.js" "$OUTPUT/Contents/Resources/i18n.js"
 cp "$ROOT/Resources/quota-core.js" "$OUTPUT/Contents/Resources/quota-core.js"
+cp "$ROOT/Resources/quota-view.js" "$ROOT/Resources/quota-view.css" "$ROOT/Resources/dashboard.css" "$OUTPUT/Contents/Resources/"
 cp "$ROOT/Resources/claude-reset-probe.js" "$OUTPUT/Contents/Resources/claude-reset-probe.js"
 mkdir -p "$OUTPUT/Contents/Resources/i18n"
 cp "$ROOT/Resources/i18n/"*.json "$OUTPUT/Contents/Resources/i18n/"
-cp "$ROOT/Resources/fonts/"* "$OUTPUT/Contents/Resources/fonts/"
 cp "$ROOT/Resources/themes/"*.css "$OUTPUT/Contents/Resources/themes/"
 
 clang -fobjc-arc -O2 -I "$ROOT/Native" -framework Foundation \

@@ -85,6 +85,16 @@ NSDictionary<NSString *, NSNumber *> * _Nullable TMSensorTempAggregates(NSArray<
 // inconnue) ne sert que si le registre ne donne pas de température.
 NSDictionary<NSString *, NSNumber *> * _Nullable TMBatteryValues(NSDictionary *props, double smcTempC);
 
+// Types de cœurs « EEEEPP » ou « EEEEEEPPPPSS » (S : super cœurs) d'après le nombre de cœurs de chaque
+// niveau de performance, du plus rapide au plus lent. nil si le total ne correspond pas.
+NSString * _Nullable TMCoreTypesFromLevels(NSArray<NSNumber *> *counts, NSUInteger coreCount);
+
+// Valeur numérique d'une clé SMC (lecture seule), NAN si absente.
+double TMSMCReadNumber(const char *key);
+
+// Capteur le plus chaud dont le nom matériel contient `fragment` (« NAND »), 0 si aucun.
+double TMSensorCelsiusNamed(NSString *fragment);
+
 #pragma mark - Moniteur
 
 // Un collecteur échantillonne une famille de métriques : dictionnaire clé → NSNumber, ou nil si

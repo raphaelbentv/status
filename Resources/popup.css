@@ -1,0 +1,83 @@
+/* Habillage commun des popups de la barre des menus (menubar.html, widget.html), calqué sur les menus
+   d'iStat Menus : fond uni, cartes à filet fin, titres bleus en capitales, anneaux, lignes serrées.
+   C'est l'habillage du thème « Modern », qui suit l'apparence claire ou sombre de macOS ;
+   popup-themes.css le décline pour les autres thèmes. */
+:root{color-scheme:dark light;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;
+  --bg:#1f1f21;--line:#3a3a3d;--text:#fff;--dim:#bcbcc0;--track:#626265;--fill:#2b2b2e;--hover:#343438;
+  --accent:#3b7cf7;--blue:#3b7cf7;--pink:#e45f9d;--yellow:#f9c945;--green:#6bba50;--orange:#f0913a;--warn:#ffa31a;--crit:#ff4f44}
+@media (prefers-color-scheme:light){:root{
+  --bg:#f7f7f8;--line:#d8d8dc;--text:#1c1c1e;--dim:#5b5b60;--track:#cdcdd2;--fill:#ececef;--hover:#e3e3e7;
+  --accent:#1f66e5;--blue:#2f72f2;--pink:#d94a8c;--yellow:#dba400;--green:#4d9c33;--orange:#d9741a;--warn:#b86a00;--crit:#d92d20}}
+*{box-sizing:border-box}
+html,body{-webkit-font-smoothing:antialiased;margin:0;width:100%;background:var(--bg);color:var(--text);font:13px/17px var(--font);font-variant-numeric:tabular-nums;
+  overflow-x:hidden;overflow-y:auto;-webkit-user-select:none;user-select:none;cursor:default}
+::-webkit-scrollbar{width:0}
+button,select,input{font:inherit;color:inherit}
+.p{display:flex;flex-direction:column;gap:7px;padding:8px;width:100%}
+.p-c{border:1px solid var(--line);border-radius:7px;padding:6px 8px;min-width:0}
+.p-t{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.p-t>h2{margin:0;font:600 13px/17px var(--font);color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.p-t>span{white-space:nowrap;flex:none}
+/* Ligne « libellé … valeur ». L'unité est plus petite que le nombre, comme dans iStat. */
+.p-r{display:flex;align-items:center;gap:5px;min-height:17px;min-width:0}
+.p-r>.k{flex:1;min-width:0;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-r>.k.app{color:var(--text)}
+.p-r>.v{flex:none;white-space:nowrap;text-align:right}
+.p-r>.v.warn,.warn>.v{color:var(--warn)}.p-r>.v.crit,.crit>.v{color:var(--crit)}
+.p-r>.v.w{min-width:50px}
+.cap::first-letter{text-transform:uppercase}
+.k.cap,.p-l.cap{display:block}
+small.u{font-size:10px;line-height:1}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--track)}
+.p-i{width:16px;height:16px;flex:none;margin-right:1px;object-fit:contain}
+.p-i.x{border-radius:4px;background:linear-gradient(#3b3b3e,#141416);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18);position:relative}
+.p-i.x::after{content:">_";position:absolute;left:3px;top:0;font:600 7px/14px ui-monospace,Menlo,monospace;color:#6fd36f}
+.p-legend{display:flex;gap:10px;margin-top:5px}.p-legend>.p-r{flex:1}
+/* App cliquable : ses actions se déplient dessous. */
+.p-r.can{margin:0 -4px;padding:0 4px;border-radius:4px}.p-r.can:hover,.p-r.open{background:var(--hover)}
+.p-act{display:flex;gap:6px;padding:4px 0 5px 22px}.p-act .p-b{flex:1;height:20px}
+.p-x{appearance:none;border:0;background:transparent;border-radius:4px;padding:0;width:18px;height:17px;line-height:16px;color:var(--dim);flex:none}
+.p-x:hover{background:var(--hover);color:var(--text)}.p-x.warn{color:var(--warn)}
+/* Anneaux */
+.ring{position:relative;flex:none;display:inline-grid;place-items:center}
+.ring>svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.ring circle{fill:none}
+.ring .in{position:relative;text-align:center;display:flex;flex-direction:column;align-items:center}
+.ring .pace{stroke:var(--text);stroke-linecap:butt!important}
+.p-rings{display:flex;justify-content:space-around;align-items:center;padding:2px 0}
+.p-rings.tight{justify-content:space-between}
+.r-big b{font-weight:500;font-size:28px;line-height:30px;letter-spacing:-.02em;font-variant-numeric:proportional-nums}.r-big b small{font-size:15px;letter-spacing:0}
+.r-big em{font-style:normal;font-size:11px;line-height:15px}
+.r-mid b{font-weight:500;font-size:15px;line-height:17px}.r-mid b small{font-size:10px}
+.r-mid em{font-style:normal;font-size:10px;line-height:13px}
+.r-mid i{font-style:normal;font-size:10px;line-height:13px;color:var(--dim)}
+.r-sm b{font-weight:500;font-size:13px;line-height:14px}.r-sm b small{font-size:10px}
+.r-sm em{font-style:normal;font-size:10px;line-height:12px;color:var(--dim)}
+.p-t>h2::first-letter,.ring em::first-letter{text-transform:uppercase}
+.ring b.warn{color:var(--warn)}.ring b.crit{color:var(--crit)}
+/* Graphiques en barres et jauge */
+svg.p-bars{display:block;width:100%;margin-top:3px}
+.p-g{height:8px;border:1px solid var(--track);border-radius:3px;overflow:hidden;margin:5px 0 3px}
+.p-g>i{display:block;height:100%;background:var(--accent)}
+.p-g.thin{height:6px;flex:none;width:72px;margin:0}
+.p-empty{color:var(--dim);text-align:center;padding:8px 0}
+/* Commandes */
+.p-seg{display:flex;gap:2px;padding:2px;background:var(--fill);border-radius:6px;min-width:0}
+.p-seg>button{appearance:none;flex:1;min-width:0;border:0;margin:0;padding:0 5px;height:19px;border-radius:4.5px;background:transparent;color:var(--dim);font-size:11px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-seg>button:hover{color:var(--text)}
+.p-seg>button.on{background:var(--accent);color:#fff}
+.p-seg>button:disabled{opacity:.4}
+.p-b{appearance:none;border:0;border-radius:5.5px;background:var(--fill);color:var(--text);padding:0 9px;height:22px;font-size:11px;white-space:nowrap;flex:none}
+.p-b::first-letter{text-transform:uppercase}
+.p-b:hover{background:var(--hover)}.p-b.go{background:var(--accent);color:#fff}.p-b.wide{display:block;width:100%;margin-top:6px}
+.p-b:disabled{opacity:.45}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.p-note{font-size:11px;line-height:14px;color:var(--dim);margin-top:5px}
+.p-note:empty{display:none}.p-note.warn{color:var(--warn)}
+/* Pied : raccourcis, comme la rangée d'icônes d'iStat */
+.p-f{display:flex;justify-content:space-between;align-items:center;padding:5px 8px}
+.p-f>button{appearance:none;border:0;background:transparent;padding:3px;width:26px;height:24px;border-radius:5px;display:grid;place-items:center;color:var(--dim)}
+.p-f>button:hover,.p-f>button.on{background:var(--hover);color:var(--text)}
+.p-f img{width:18px;height:18px;display:block}
+.p-f svg{width:17px;height:17px;display:block}

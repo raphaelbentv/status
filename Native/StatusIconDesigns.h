@@ -1,14 +1,15 @@
 #import <Cocoa/Cocoa.h>
 #include <math.h>
+#import "StatusMenuBarWidgets.h"
 
 // Jauges natives de 18 points : la partie pleine représente toujours le quota restant.
 static NSArray<NSString *> *TMIconDesignIDs(void) {
     return @[@"doubleRing", @"capsules", @"doubleArc", @"boldRing", @"reservoir", @"segments",
-             @"hairline", @"thinRing", @"tube", @"grid", @"squircle"];
+             @"hairline", @"thinRing", @"tube", @"grid", @"squircle", @"orbit", @"column", @"numeral"];
 }
 static NSArray<NSString *> *TMIconDesignNames(void) {
     return @[@"Double anneau", @"Capsules", @"Double arc", @"Anneau épais", @"Réservoir", @"5 segments",
-             @"Filet", @"Anneau fin", @"Tube", @"Grille", @"Carré"];
+             @"Filet", @"Anneau fin", @"Tube", @"Grille", @"Carré", @"Orbite", @"Colonne", @"Chiffre"];
 }
 static void TMDesignArc(NSPoint center, CGFloat radius, CGFloat start, CGFloat end, CGFloat width) {
     NSBezierPath *p = [NSBezierPath bezierPath];
@@ -22,7 +23,35 @@ static void TMDesignArc(NSPoint center, CGFloat radius, CGFloat start, CGFloat e
 // couleur. Donnée absente = tiret (ou cases creuses pour la grille), jamais un faux zéro.
 static void TMStyledDesign(NSString *style, double value, BOOL known, NSColor *ink) {
     [ink set];
-    if ([style isEqual:@"hairline"]) {            // moderne : filet d'un point, barre fine
+    if ([style isEqual:@"orbit"]) {               // assorti aux pictogrammes : anneau neutre, cœur au fournisseur
+        NSColor *neutral=TMMenuBarNeutralInk();
+        NSColor *level=!known || value>0.20 ? neutral : TMWidgetNamedColor(value>0.05 ? @"amber" : @"red");
+        [[neutral colorWithAlphaComponent:0.28] set];
+        TMDesignArc(NSMakePoint(9,9),6.8,90,-270,2.2);
+        [level set];
+        if (known && value>0) TMDesignArc(NSMakePoint(9,9),6.8,90,90-359.9*value,2.2);
+        [[ink colorWithAlphaComponent:known ? 1 : 0.45] set];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(6.6,6.6,4.8,4.8)] fill];
+    } else if ([style isEqual:@"column"]) {       // tube vertical : contour neutre, niveau au fournisseur
+        NSColor *neutral=TMMenuBarNeutralInk();
+        NSColor *level=!known || value>0.20 ? ink : TMWidgetNamedColor(value>0.05 ? @"amber" : @"red");
+        NSBezierPath *frame=[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(5.2,1.2,7.6,15.6) xRadius:3.8 yRadius:3.8];
+        frame.lineWidth=1.4; [neutral set]; [frame stroke];
+        if (known && value>0) {
+            NSRect fill=NSMakeRect(7.2,3.2,3.6,MAX(3.6,11.6*value));
+            [level set]; [[NSBezierPath bezierPathWithRoundedRect:fill xRadius:1.8 yRadius:1.8] fill];
+        }
+        if (!known) { [neutral set]; NSRectFill(NSMakeRect(7.4,8.4,3.2,1.2)); }
+    } else if ([style isEqual:@"numeral"]) {      // le restant en toutes lettres, souligné d'un tube
+        NSColor *neutral=TMMenuBarNeutralInk();
+        NSColor *level=!known || value>0.20 ? ink : TMWidgetNamedColor(value>0.05 ? @"amber" : @"red");
+        NSString *text=known ? [NSString stringWithFormat:@"%.0f",value*100] : @"—";
+        NSFont *font=[NSFont systemFontOfSize:text.length>2 ? 10.5 : 13 weight:NSFontWeightSemibold width:text.length>2 ? NSFontWidthCondensed : NSFontWidthStandard];
+        NSDictionary *attrs=@{NSFontAttributeName:font,NSForegroundColorAttributeName:neutral,NSKernAttributeName:@(-0.4)};
+        [text drawAtPoint:NSMakePoint(10-[text sizeWithAttributes:attrs].width/2,6.6+font.descender) withAttributes:attrs];
+        [[neutral colorWithAlphaComponent:0.28] set]; [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1,0.8,18,3.2) xRadius:1.6 yRadius:1.6] fill];
+        if (known && value>0) { [level set]; [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1,0.8,MAX(3.2,18*value),3.2) xRadius:1.6 yRadius:1.6] fill]; }
+    } else if ([style isEqual:@"hairline"]) {            // moderne : filet d'un point, barre fine
         NSRect box=NSMakeRect(1.5,5.5,15,7);
         NSBezierPath *frame=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box,0.5,0.5) xRadius:2.5 yRadius:2.5];
         frame.lineWidth=1; [frame stroke];
@@ -71,13 +100,15 @@ static void TMStyledDesign(NSString *style, double value, BOOL known, NSColor *i
         if (!known) NSRectFill(NSMakeRect(6.5,8.5,5,1.4));
     }
 }
+// Largeur d'un dessin : 18 pt, sauf le chiffre, qui prend la place de « 88 ».
+static CGFloat TMIconDesignWidth(NSString *style) { return [style isEqual:@"numeral"] ? 20 : 18; }
 // Fractions are REMAINING weekly quota. A missing provider is a dash, never a fake zero.
 static NSImage *TMIconDesign(NSString *style, NSNumber *remaining, NSColor *ink) {
     if (![remaining isKindOfClass:NSNumber.class] || !isfinite(remaining.doubleValue)) remaining=nil;
-    return [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+    return [NSImage imageWithSize:NSMakeSize(TMIconDesignWidth(style), 18) flipped:NO drawingHandler:^BOOL(NSRect rect) {
         [ink set];
         NSArray *values = @[remaining ?: NSNull.null, remaining ?: NSNull.null];
-        if ([@[@"hairline",@"thinRing",@"tube",@"grid",@"squircle"] containsObject:style]) {
+        if ([@[@"hairline",@"thinRing",@"tube",@"grid",@"squircle",@"orbit",@"column",@"numeral"] containsObject:style]) {
             TMStyledDesign(style, remaining ? MIN(1,MAX(0,remaining.doubleValue)) : 0, remaining!=nil, ink);
             return YES;
         }

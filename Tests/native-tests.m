@@ -13,6 +13,7 @@
 #import "StatusAwake.h"
 #import "StatusKeyboardLock.h"
 #import "StatusSystemMonitor.h"
+#import "StatusPanelInfo.h"
 #import "StatusRamCleaner.h"
 #import "StatusSleepInfo.h"
 #import "StatusDisplays.h"
@@ -1570,8 +1571,8 @@ static void TestSystemMonitorLive(void) {
         for (NSString *k in cpuNow) if ([k hasPrefix:@"core"] && ![k isEqual:@"coreTypes"]) coreKeys++;
         Check((int)coreTypes.length == logicalCPU, @"coreTypes : un caractère par cœur physique");
         Check(coreTypes.length >= coreKeys, @"coreTypes couvre au moins les cœurs mesurés ce tick");
-        Check([[coreTypes stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"EP"]] length] == 0,
-              @"coreTypes : uniquement des E et des P");
+        Check([[coreTypes stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"EPS"]] length] == 0,
+              @"coreTypes : uniquement des E, des P et des S");
         printf("  cœurs : %s\n", coreTypes.UTF8String);
     }
 
@@ -1846,7 +1847,7 @@ static void TestMenuBarWidgets(void) {
             double previous=-1;
             for (NSNumber *remaining in @[@0,@0.25,@0.75,@1]) {
                 NSImage *image=TMProviderGauge(design,remaining,provider.boolValue);
-                Check(NSEqualSizes(image.size,NSMakeSize(18,18)),@"jauge seule sans pictogramme adjacent");
+                Check(NSEqualSizes(image.size,NSMakeSize(TMIconDesignWidth(design),18)),@"jauge seule sans pictogramme adjacent");
                 NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
                 double coverage=0;
                 for (NSInteger y=0;y<bitmap.pixelsHigh;y++) for (NSInteger x=0;x<bitmap.pixelsWide;x++)
@@ -1860,9 +1861,75 @@ static void TestMenuBarWidgets(void) {
         }
     }
 
+    // Pictogrammes assortis : même cellule, neutres tant qu'il n'y a ni alerte ni couleur choisie.
+    {
+        NSDictionary *(^at)(double, double, int) = ^(double v, double temp, int pressure) {
+            return @{ @"families": @[ @{ @"id": @"cpu", @"now": @{ @"total": @(v) } }, @{ @"id": @"gpu", @"now": @{ @"usage": @(v) } },
+                @{ @"id": @"ram", @"now": @{ @"usedPercent": @(v), @"pressureLevel": @(pressure) } }, @{ @"id": @"disk", @"now": @{ @"usedPercent": @(v) } },
+                @{ @"id": @"sensors", @"now": @{ @"tempC": @(temp) } }, @{ @"id": @"network", @"now": @{ @"rxBytesPerSec": @(v * 1000), @"txBytesPerSec": @0 } } ] };
+        };
+        double (^coverage)(NSImage *) = ^double(NSImage *image) {
+            NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
+            double sum = 0;
+            for (NSInteger y = 0; y < bitmap.pixelsHigh; y++) for (NSInteger x = 0; x < bitmap.pixelsWide; x++) sum += [bitmap colorAtX:x y:y].alphaComponent;
+            return sum;
+        };
+        for (NSString *wid in @[@"cpu", @"gpu", @"memory", @"disk", @"temperature"]) {
+            double previous = -1;
+            for (NSNumber *v in @[@25, @50, @75]) {
+                NSImage *image = TMWidgetImageStyled(TMWidgetReadout(wid, at(v.doubleValue, v.doubleValue, 1)), @"glyphIcon", nil);
+                Check(image.size.height == 18 && image.isTemplate, @"pictogramme : 18 pt de haut, teinté par le système");
+                double now = coverage(image);
+                Check(now > previous, ([NSString stringWithFormat:@"pictogramme %@ : le niveau se voit", wid]));
+                previous = now;
+            }
+            CheckEqual(TMWidgetDisplayPlan(TMWidgetReadout(wid, at(53, 53, 1)), @"glyph", nil)[@"title"], @"", @"pictogramme : la valeur est dans le dessin");
+        }
+        for (NSString *family in TMIconFamilies()) {
+            for (NSString *wid in @[@"cpu", @"gpu", @"memory", @"disk", @"temperature", @"network"]) {
+                NSDictionary *calm = TMWidgetReadout(wid, at(12, 47, 1)), *busy = TMWidgetReadout(wid, at(98, 88, 1)), *none = TMWidgetReadout(wid, @{});
+                NSImage *a = TMWidgetImageStyled(calm, family, nil), *b = TMWidgetImageStyled(busy, family, nil);
+                NSString *what = [NSString stringWithFormat:@"famille %@, %@", family, wid];
+                Check(a.size.height == 18 && a.isTemplate, [what stringByAppendingString:@" : 18 pt, teintée par le système"]);
+                if (![wid isEqual:@"temperature"]) Check(NSEqualSizes(a.size, b.size), [what stringByAppendingString:@" : largeur stable jusqu'à 99"]);
+                Check(TMWidgetImageStyled(none, family, nil).size.width > 0 && [TMWidgetDisplayPlan(none, family, nil)[@"title"] length] == 0, [what stringByAppendingString:@" : dessinée sans mesure"]);
+                NSDictionary *icon = TMWidgetDisplayPlan(calm, family, @"icon"), *value = TMWidgetDisplayPlan(calm, family, @"value");
+                CheckEqual(icon[@"imageShape"], [family stringByAppendingString:@"Icon"], [what stringByAppendingString:@" : icône seule"]);
+                Check(TMWidgetImageStyled(calm, icon[@"imageShape"], nil).size.width < a.size.width, [what stringByAppendingString:@" : l'icône seule est plus étroite"]);
+                Check([value[@"title"] length] || [value[@"imageShape"] isEqual:@"twoLine"], [what stringByAppendingString:@" : valeur seule"]);
+            }
+            Check(!TMWidgetImageStyled(TMWidgetReadout(@"memory", at(50, 50, 2)), family, nil).isTemplate, [family stringByAppendingString:@" : une alerte se colore"]);
+            Check(TMIconFamilyPreview(family).length > 200, [family stringByAppendingString:@" : aperçu pour les Réglages"]);
+            CheckEqual(TMMatchedIconStyle(@{ @"shape": @"dial", @"color": @"pink", @"account": @"X" }, family),
+                       (@{ @"shape": family, @"color": @"auto", @"display": @"auto", @"account": @"X" }), @"famille appliquée : le compte choisi est conservé");
+        }
+        CheckEqual(TMMatchedIconStyle(@"illisible", @"inconnue")[@"shape"], @"glyph", @"famille : réglage illisible ou famille inconnue");
+        // Police : liste blanche, chiffres de même largeur, et redessin quand elle change.
+        NSDictionary *cpu = TMWidgetReadout(@"cpu", at(53, 53, 1)), *before = TMWidgetRenderSignature(cpu, @"glyph", nil);
+        for (NSString *style in TMMenuBarFontStyles()) {
+            TMSetMenuBarFontStyle(style);
+            NSDictionary *attrs = @{ NSFontAttributeName: TMMenuBarFont(13, NSFontWeightMedium) };
+            Check(fabs([@"11" sizeWithAttributes:attrs].width - [@"88" sizeWithAttributes:attrs].width) < 0.35, [style stringByAppendingString:@" : chiffres de même largeur"]);
+            CGFloat first = 0; BOOL steady = YES;
+            for (int v = 0; v < 100; v++) {
+                CGFloat width = TMWidgetImageStyled(TMWidgetReadout(@"cpu", at(v, 50, 1)), @"tube", nil).size.width;
+                if (!v) first = width; else if (width != first) steady = NO;
+            }
+            Check(steady, [style stringByAppendingString:@" : même largeur de 0 à 99 %"]);
+        }
+        TMSetMenuBarFontStyle(@"condensed");
+        Check(![TMWidgetRenderSignature(cpu, @"glyph", nil) isEqual:before], @"police changée : l'icône est redessinée");
+        TMSetMenuBarFontStyle(@42);
+        CheckEqual(TMWidgetRenderSignature(cpu, @"glyph", nil), before, @"police inconnue : retour au système");
+        // Niveaux du popup des quotas.
+        CheckEqual((@[@(TMQuotaDetailFromValue(@0)), @(TMQuotaDetailFromValue(@3)), @(TMQuotaDetailFromValue(@4)), @(TMQuotaDetailFromValue(@1.5)), @(TMQuotaDetailFromValue(@"1")), @(TMQuotaDetailFromValue(nil))]),
+                   (@[@0, @3, @2, @2, @2, @2]), @"niveau du popup : 0 à 3, sinon standard");
+        Check(TMQuotaPanelWidth(0) < TMQuotaPanelWidth(1) && TMQuotaPanelWidth(1) == TMQuotaPanelWidth(2) && TMQuotaPanelWidth(2) < TMQuotaPanelWidth(3), @"largeur du popup selon le niveau");
+    }
+
     // Le dessin ne doit pas planter, quelle que soit la forme, la couleur ou l'entrée (fumée).
     NSArray *shapes = @[@"bars", @"graph", @"ring", @"pie", @"bar", @"text", @"twoLine", @"battery", @"ringValue", @"segments",
-                        @"dial", @"dualArc", @"hub", @"chip", @"chipBar", @"inconnue", @""];
+                        @"dial", @"dualArc", @"hub", @"chip", @"chipBar", @"glyph", @"glyphIcon", @"stack", @"tube", @"capsule", @"column", @"tubeIcon", @"capsuleIcon", @"columnIcon", @"inconnue", @""];
     NSArray *colors = @[@"auto", @"blue", @"red", @"purple", @"inconnu"];
     for (NSString *wid in TMMenuBarWidgetIDs())
         for (NSString *shape in shapes)
@@ -3337,10 +3404,10 @@ static void TestMenuBarIconLayout(void) {
     Check(fabs(TMMenuBarLayoutSize(NSMakeSize(18, 18), 0.85, 4).width - 19.3) < 1e-9, @"petite : 18 × 0,85 + 4");
 
     // Corps du titre : 12 pt à l'échelle 1, arrondi au demi-point sinon.
-    Check(TMMenuBarTitleFontSize(1.0) == 12.0, @"titre : 12 pt par défaut");
-    Check(TMMenuBarTitleFontSize(0.85) == 10.0, @"titre petit : 10 pt");
-    Check(TMMenuBarTitleFontSize(1.15) == 14.0, @"titre grand : 14 pt");
-    Check(TMMenuBarTitleFontSize(1.25) == 15.0, @"titre très grand : 15 pt");
+    Check(TMMenuBarTitleFontSize(1.0) == 13.0, @"titre : 13 pt par défaut, comme l'heure");
+    Check(TMMenuBarTitleFontSize(0.85) == 11.0, @"titre petit : 11 pt");
+    Check(TMMenuBarTitleFontSize(1.15) == 15.0, @"titre grand : 15 pt");
+    Check(TMMenuBarTitleFontSize(1.25) == 16.5, @"titre très grand : 16,5 pt");
 
     // Défauts : aucune enveloppe, c'est exactement la même image qu'avant.
     NSImage *plain = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect r) { return YES; }];
@@ -3654,9 +3721,57 @@ static void TestWidgetDisplay(void) {
     CheckEqual(@(autoDiffs), @0, @"« auto » : image et titre identiques au comportement d'avant (tous widgets et formes)");
 }
 
+static void TestPanelInfo(void) {
+    Section(@"StatusPanelInfo — données des popups");
+    CheckEqual(TMCoreTypesFromLevels(@[@2, @4, @6], 12), @"EEEEEEPPPPSS", @"M6 : trois types, efficaces d'abord, super cœurs en dernier");
+    CheckEqual(TMCoreTypesFromLevels(@[@8, @4], 12), @"EEEEPPPPPPPP", @"deux types : ordre historique");
+    Check(TMCoreTypesFromLevels(@[@8], 8) == nil && TMCoreTypesFromLevels(@[@8, @4], 10) == nil, @"un seul type, ou total incohérent : nil");
+
+    uint32_t khz[] = { 972000, 1, 0, 0, 2940000, 3 }, hz[] = { 0, 1, 502000000, 2 };
+    CheckEqual(TMFrequencyTable([NSData dataWithBytes:khz length:sizeof(khz)]), (@[@0.972, @2.94]), @"table en kHz, palier nul écarté");
+    CheckEqual(TMFrequencyTable([NSData dataWithBytes:hz length:sizeof(hz)]), (@[@0.502]), @"table en Hz");
+    CheckEqual(TMFrequencyTable(nil), @[], @"table absente : vide");
+    NSArray *states = @[ @{ @"name": @"IDLE", @"residency": @900 }, @{ @"name": @"V0P1", @"residency": @25 }, @{ @"name": @"V1P0", @"residency": @75 } ];
+    Check(fabs(TMWeightedGHz(states, @[@1.0, @3.0]) - 2.5) < 1e-9, @"moyenne pondérée, repos exclu");
+    Check(TMWeightedGHz(states, @[@1.0]) == 0, @"palier utilisé sans fréquence connue : pas de valeur");
+    Check(TMWeightedGHz(@[ states[0] ], @[@1.0]) == 0, @"tout au repos : pas de valeur");
+
+    Check(fabs(TMParsePSTime(@"554:52.58") - 33292.58) < 1e-6, @"ps : minutes:secondes");
+    Check(TMParsePSTime(@"1:02:03") == 3723 && TMParsePSTime(@"2-03:04:05") == 183845, @"ps : heures, jours");
+    Check(TMParsePSTime(@"??") < 0, @"ps : illisible");
+
+    NSString *helper = @"/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper";
+    CheckEqual(TMOwnerAppPath(helper), @"/Applications/Claude.app", @"un helper se rattache à l'app qui le contient");
+    Check(TMOwnerAppPath(@"/usr/sbin/mDNSResponder") == nil && TMOwnerAppPath(nil) == nil, @"hors d'une app : nil");
+    NSArray *groups = TMGroupByApp(@[ @{ @"path": helper, @"name": @"Claude Helper", @"cpu": @4 },
+        @{ @"path": @"/Applications/Claude.app/Contents/MacOS/Claude", @"name": @"Claude", @"cpu": @3 },
+        @{ @"path": @"/usr/libexec/trustd", @"name": @"trustd", @"cpu": @5 }, @{ @"path": @"/bin/zsh", @"name": @"zsh", @"cpu": @0 } ], @"cpu", 5);
+    CheckEqual([groups valueForKey:@"name"], (@[@"Claude", @"trustd"]), @"regroupés, triés, les inactifs écartés");
+    CheckEqual(groups[0][@"value"], @7, @"la valeur du groupe est la somme");
+    Check(TMGroupByApp(@[ @{ @"path": @"/a", @"name": @"a", @"cpu": @1 }, @{ @"path": @"/b", @"name": @"b", @"cpu": @2 } ], @"cpu", 1).count == 1, @"limite respectée");
+
+    CheckEqual(TMParseNettopLine(@"com.apple.WebKi.8237,120,45,"), (@{ @"pid": @8237, @"name": @"com.apple.WebKi", @"rx": @120, @"tx": @45 }), @"nettop : nom à points et pid");
+    Check(TMParseNettopLine(@",bytes_in,bytes_out,") == nil && TMParseNettopLine(@"") == nil && TMParseNettopLine(@"x,1,2,") == nil, @"nettop : en-tête et lignes sans pid ignorés");
+    CheckEqual(TMParseTrace(@"fl=1\nip=203.0.113.7\nloc=FR\n"), (@{ @"ip": @"203.0.113.7", @"country": @"FR" }), @"IP publique et pays");
+    CheckEqual(TMParseTrace(@"ip=2001:db8::1\nloc=<b>"), (@{ @"ip": @"2001:db8::1", @"country": @"" }), @"IPv6 ; pays mal formé écarté");
+    // Historique 24 h en tranches.
+    NSArray *rows = @[ @{ @"t": @1000, @"cpu": @10 }, @{ @"t": @1010, @"cpu": @20 }, @{ @"t": @1090, @"cpu": @40 }, @{ @"t": @100, @"cpu": @99 }, @{ @"t": @"x", @"cpu": @1 }, @{ @"t": @1050, @"ram": @"?" } ];
+    NSDictionary *buckets = TMHistoryBuckets(rows, @[@"cpu", @"ram"], 4, 1100, 100);
+    CheckEqual(buckets[@"cpu"], (@[@15, @-1, @-1, @40]), @"moyennes par tranche, trous à -1, hors fenêtre écarté");
+    Check(buckets[@"ram"] == nil, @"clé sans mesure valable : absente");
+    Check(TMHistoryBuckets(rows, @[@"cpu"], 0, 1100, 100).count == 0, @"zéro tranche : vide");
+    Check(TMIsIPAddress(@"192.168.1.2") && TMIsIPAddress(@"fe80::1") && !TMIsIPAddress(@"rm -rf /") && !TMIsIPAddress(@"") && !TMIsIPAddress((NSString *)@7), @"adresse copiable : IP bien formée seulement");
+    Check(!TMVolumeCanEject([NSURL fileURLWithPath:@"/"]) && !TMVolumeCanEject([NSURL fileURLWithPath:@"/Volumes/nexistepas"]), @"éjection : jamais le disque de démarrage ni un chemin inconnu");
+    CheckEqual(TMFormatBitRate(96625), @"773 Kb/s", @"débit en bits, multiples de 1000");
+    CheckEqual(TMFormatBitRate(1153434), @"9,2 Mb/s", @"débit en bits : une décimale sous 10");
+    CheckEqual(TMFormatBitRate(0), @"0 b/s", @"débit nul");
+    Check(TMParseTrace(@"ip=<script>\nloc=FR") == nil && TMParseTrace(@"<html>") == nil, @"réponse inattendue : rien");
+}
+
 int main(void) {
     @autoreleasepool {
         printf("\n\033[1mStatusQuota — tests\033[0m\n");
+        TestPanelInfo();
         TestCoercion();
         TestCodexExecutableDiscovery();
         TestISODate();

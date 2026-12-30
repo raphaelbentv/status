@@ -101,12 +101,10 @@ const apiNativeKeys = ['anthropic', 'openai'].flatMap(p => ['title', 'body', 'pl
   .concat(['low', 'empty', 'budget80', 'budget100'].flatMap(k => [`n.api.${k}.title`, `n.api.${k}.body`]))
   .concat(['auth', 'notFound', 'rateLimited', 'server', 'http', 'network', 'malformed', 'noKey', 'currency', 'incomplete', 'keychain'].map(k => `api.err.${k}`));
 check(apiNativeKeys.every(defined), `${apiNativeKeys.length} clés construites des comptes API définies`, apiNativeKeys.filter(k => !defined(k)).join(', '));
-// Les thèmes écrivent aussi du texte en CSS : il passe par var(--i18n-…), alimentée par les clés css.*.
-const themeCSS = ['themes.css', ...readdirSync(join(root, 'Resources', 'themes')).map(f => 'themes/' + f)]
-  .map(f => readFileSync(join(root, 'Resources', f), 'utf8')).join('\n');
-const cssVars = [...themeCSS.matchAll(/var\(--i18n-([\w-]+)/g)].map(m => 'css.' + m[1].replace(/-/g, '.'));
-check(cssVars.length && cssVars.every(defined), `${cssVars.length} textes CSS des thèmes ont leur clé css.*`,
-  cssVars.filter(k => !defined(k)).join(', '));
+// Les thèmes ne portent que des couleurs et des matières : aucun texte, donc rien à traduire en CSS.
+const themeCSS=readdirSync(join(root,'Resources','themes')).map(f=>readFileSync(join(root,'Resources','themes',f),'utf8')).join('\n');
+const themeText=[...themeCSS.matchAll(/content:\s*"[^"]*[a-zà-ÿ]/gi)];
+check(!themeText.length,'aucun texte écrit par un thème');
 const literalCSS = [...themeCSS.matchAll(/content:\s*"([^"]*)"/g)].map(m => m[1]).filter(s => /\p{L}{3,}/u.test(s) && s !== 'Status  /');
 check(!literalCSS.length, 'aucun mot écrit en dur dans un content: CSS', literalCSS.join(' | '));
 
@@ -130,6 +128,7 @@ function sandboxFor(htmlFile) {
   const context = createContext(sandbox);
   runInContext(readFileSync(join(root, 'Resources', 'i18n.js'), 'utf8'), context);
   runInContext(readFileSync(join(root, 'Resources', 'quota-core.js'), 'utf8'), context);
+  runInContext(readFileSync(join(root, 'Resources', 'quota-view.js'), 'utf8'), context);
   runInContext(script, context);
   return expression => runInContext(expression, context);
 }
@@ -233,18 +232,18 @@ section('Rendu complet de chaque surface : aucune clé orpheline, aucune valeur 
     const dash = sandboxFor('dashboard.html'), menu = sandboxFor('menubar.html'), wid = sandboxFor('widget.html');
     const set = run => run(`StatusI18n.set(${JSON.stringify(payload(lang))})`);
     [dash, menu, wid].forEach(set);
-    dash(`appData=${JSON.stringify(data)};metricsData=${JSON.stringify(metrics)};settingsTab='accounts'`);
+    dash(`appData=${JSON.stringify(data)};metricsData=${JSON.stringify(metrics)}`);
     const out = [];
-    out.push(dash('overview(appData)'), dash('displaysView(appData)'));
-    for (const group of ['accounts', 'appearance', 'quotas', 'alerts', 'system', 'shortcuts']) out.push(dash(`settingsView(appData,'${group}')`));
+    out.push(dash('overview(appData)'), dash('displaysView(appData)'), dash('toolsView(appData)'));
+    for (const group of ['general', 'accounts', 'menubar', 'alerts']) out.push(dash(`settingsView(appData,'${group}')`));
     for (const mode of ['charts', 'table', 'day']) { dash(`monitorMode='${mode}'`); out.push(dash('monitorView()')); }
     dash(`monitorMode='charts';sleepShowAll=true`); out.push(dash('monitorView()')); dash(`sleepShowAll=false`);
     dash(`expanded.add('cpu');expanded.add('battery');expanded.add('disk');expanded.add('network')`);
     dash(`monitorMode='charts'`); out.push(dash('monitorView()'));
     menu(`lastData=${JSON.stringify(data)}`);
-    out.push(menu(`provider('claude','Claude',${JSON.stringify(accounts.filter(a => a.provider === 'claude'))},'claude:weekly')`),
-      menu(`provider('openai','OpenAI',${JSON.stringify(accounts.slice(0, 1))},'openai:weekly')`),
-      menu(`sleepStrip(${JSON.stringify(data.tools)})`), menu(`fanControls(${JSON.stringify(data.tools)})`), menu(`tools(${JSON.stringify(data.tools)})`),
+    out.push(menu(`accountsView(${JSON.stringify(accounts)},()=>'claude:weekly')`), menu('accountsView([])'),
+      menu(`awakePanel(${JSON.stringify(data.tools)})`), menu(`carePanel(${JSON.stringify(data.tools)})`), menu(`lidStrip(${JSON.stringify(data.tools)})`),
+      menu(`sleepStrip(${JSON.stringify(data.tools)})`), menu(`fanControls(${JSON.stringify(data.tools)})`), menu(`tools(${JSON.stringify(data.tools)},${JSON.stringify(data)})`),
       menu(`brightnessRow(${JSON.stringify(data.displays)})`), menu(`extraCredits(${JSON.stringify(accounts[0])})`),
       menu(`apiCredits(${JSON.stringify(apiAccounts)})`));
     wid(`metrics=${JSON.stringify(metrics)};metrics.prefs={}`);
@@ -260,7 +259,7 @@ section('Rendu complet de chaque surface : aucune clé orpheline, aucune valeur 
     if (lang !== 'fr') check(!/Aucun compte|restant cette semaine|Moitié gauche|Actualiser|Mesure en cours/.test(html), `${lang} : pas de français résiduel dans le rendu`,
       (html.match(/.{30}(Aucun compte|restant cette semaine|Moitié gauche|Actualiser|Mesure en cours).{20}/) || [''])[0]);
     // La langue s'affiche dans son propre nom, quelle que soit celle de l'interface.
-    check(['Français', 'English', 'Italiano', 'Español'].every(n => dash(`settingsView(appData,'appearance')`).includes(n)), `${lang} : sélecteur de langue avec les noms natifs`);
+    check(['Français', 'English', 'Italiano', 'Español'].every(n => dash(`settingsView(appData,'general')`).includes(n)), `${lang} : sélecteur de langue avec les noms natifs`);
   }
 }
 

@@ -278,25 +278,33 @@ NSString *TMSensorFamilyForName(NSString *name) {
 // CPU par cœur et global, via host_processor_info. L'état précédent des ticks vit dans le bloc.
 typedef struct { uint64_t active, total, user, system; } TMCPUTicks;
 
-// Répartition Efficience/Performance des cœurs, en chaîne « EEEEPP… » de longueur coreCount, ou
-// nil si la machine n'expose pas les deux types (Intel). Sur Apple Silicon, hw.perflevel0 =
-// Performance, hw.perflevel1 = Efficiency ; les cœurs E occupent les premiers index de
-// host_processor_info (vérifié empiriquement), les P ensuite. Calculée une fois puis mémoïsée.
+// Type de chaque cœur, dans l'ordre de host_processor_info. macOS décrit les niveaux du plus rapide
+// (hw.perflevel0) au plus lent, et numérote les cœurs dans l'ordre inverse : les efficaces d'abord.
+NSString *TMCoreTypesFromLevels(NSArray<NSNumber *> *counts, NSUInteger coreCount) {
+    if (counts.count < 2 || counts.count > 3) return nil;
+    NSArray *letters = counts.count == 3 ? @[@"S", @"P", @"E"] : @[@"P", @"E"];
+    NSMutableString *types = [NSMutableString string];
+    for (NSInteger level = (NSInteger)counts.count - 1; level >= 0; level--)
+        for (NSInteger i = 0; i < counts[level].integerValue; i++) [types appendString:letters[level]];
+    return types.length == coreCount ? types : nil;
+}
+
+// Mémoïsé : la topologie ne change pas. nil si la machine n'a qu'un type de cœur (Intel).
 static NSString *TMCPUCoreTypes(natural_t coreCount) {
     static NSString *cached = nil;
-    static natural_t cachedCount = 0;
-    if (cached && cachedCount == coreCount) return cached;
-    int pCores = 0, eCores = 0;
-    size_t size = sizeof(int);
-    if (sysctlbyname("hw.perflevel0.logicalcpu", &pCores, &size, NULL, 0) != 0) pCores = 0;
-    size = sizeof(int);
-    if (sysctlbyname("hw.perflevel1.logicalcpu", &eCores, &size, NULL, 0) != 0) eCores = 0;
-    if (pCores <= 0 || eCores <= 0 || (natural_t)(pCores + eCores) != coreCount) return nil;
-    NSMutableString *types = [NSMutableString stringWithCapacity:coreCount];
-    for (natural_t i = 0; i < coreCount; i++) [types appendString:(i < (natural_t)eCores) ? @"E" : @"P"];
-    cached = [types copy];
-    cachedCount = coreCount;
-    return cached;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *counts = [NSMutableArray array];
+        for (int level = 0; level < 4; level++) {
+            int cores = 0;
+            size_t size = sizeof(cores);
+            NSString *key = [NSString stringWithFormat:@"hw.perflevel%d.logicalcpu", level];
+            if (sysctlbyname(key.UTF8String, &cores, &size, NULL, 0) != 0 || cores <= 0) break;
+            [counts addObject:@(cores)];
+        }
+        cached = TMCoreTypesFromLevels(counts, coreCount);
+    });
+    return cached.length == coreCount ? cached : nil;
 }
 
 static NSDictionary<NSString *, NSNumber *> *TMCollectCPU(NSMutableData *previousTicks) {
@@ -361,7 +369,7 @@ static NSDictionary<NSString *, NSNumber *> *TMCollectCPU(NSMutableData *previou
 // RAM : occupation (active + wired + compressée) et niveau de pression mémoire du noyau.
 // Répartition façon Moniteur d'activité : mémoire applicative, résidente (wired), compressée,
 // fichiers en cache. « Utilisée » = app + résidente + compressée (le cache est réquisitionnable).
-static NSDictionary<NSString *, NSNumber *> *TMCollectRAM(void) {
+static NSDictionary<NSString *, NSNumber *> *TMCollectRAM(NSMutableDictionary *state) {
     vm_statistics64_data_t stats;
     mach_msg_type_number_t statsCount = HOST_VM_INFO64_COUNT;
     if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
@@ -411,6 +419,24 @@ static NSDictionary<NSString *, NSNumber *> *TMCollectRAM(void) {
     if (sysctlbyname("kern.memorystatus_vm_pressure_level", &pressureLevel, &pressureSize, NULL, 0) == 0) {
         values[@"pressureLevel"] = @(pressureLevel);
     }
+    // Même mesure en pourcentage : le noyau publie la part encore disponible.
+    int available = 0;
+    size_t availableSize = sizeof(available);
+    if (sysctlbyname("kern.memorystatus_level", &available, &availableSize, NULL, 0) == 0 && available >= 0 && available <= 100)
+        values[@"pressurePercent"] = @(100 - available);
+
+    // Échanges avec le disque (pages lues et écrites), en octets par seconde.
+    NSTimeInterval now = TMMonotonicNow(), elapsed = now - [state[@"at"] doubleValue];
+    double pageIn, pageOut;
+    if (state[@"at"]
+        && TMRatePerSecond([state[@"in"] unsignedLongLongValue], stats.pageins * pageSize, elapsed, &pageIn)
+        && TMRatePerSecond([state[@"out"] unsignedLongLongValue], stats.pageouts * pageSize, elapsed, &pageOut)) {
+        values[@"pageInBytesPerSec"] = @(round(pageIn));
+        values[@"pageOutBytesPerSec"] = @(round(pageOut));
+    }
+    state[@"at"] = @(now);
+    state[@"in"] = @(stats.pageins * pageSize);
+    state[@"out"] = @(stats.pageouts * pageSize);
     return values;
 }
 
@@ -638,7 +664,7 @@ static io_connect_t TMSMCConnection(void) {
 
 // Valeur d'une clé SMC interprétée comme nombre. NAN si absente/illisible. Gère les types flottants
 // (« flt ») d'Apple Silicon et le point fixe fpe2 des anciennes machines.
-static double TMSMCReadNumber(const char *key) {
+double TMSMCReadNumber(const char *key) {
     io_connect_t conn = TMSMCConnection();
     if (conn == MACH_PORT_NULL) return NAN;
     TMSMCParam in = {0}, out = {0};
@@ -695,8 +721,10 @@ NSDictionary<NSString *, NSNumber *> *TMSensorTempAggregates(NSArray<NSDictionar
 // changent pas en cours de route, et tout recréer à chaque tick — client, matching, copie des
 // services, relecture du nom de chaque capteur — coûtait une rafale d'aller-retours mach vers le
 // démon HID chaque seconde, le premier poste CPU du moniteur. Ne reste par tick que la lecture de
-// l'événement température de chaque service. Appelé du seul thread du timer (main).
+// l'événement température de chaque service. Verrou : le moniteur (fil principal) et les popups
+// (file dédiée) la lisent tous les deux.
 static NSArray<NSDictionary *> * _Nullable TMSensorReadings(void) {
+  @synchronized (TMSystemMonitor.class) {
     static TMHIDClientRef client;
     static CFArrayRef services;
     static NSArray<NSString *> *names;  // nom par service, aligné sur `services`
@@ -732,6 +760,17 @@ static NSArray<NSDictionary *> * _Nullable TMSensorReadings(void) {
                                @"celsius": @(celsius) }];
     }
     return readings;
+  }
+}
+
+double TMSensorCelsiusNamed(NSString *fragment) {
+    double hottest = 0;
+    for (NSDictionary *reading in TMSensorReadings())
+        if ([reading[@"name"] containsString:fragment]) {
+            double celsius = [reading[@"celsius"] doubleValue];
+            if (celsius > 10 && celsius < 120) hottest = MAX(hottest, celsius);
+        }
+    return hottest;
 }
 
 static NSDictionary<NSString *, NSNumber *> *TMCollectSensors(void) {
@@ -864,6 +903,8 @@ static NSDictionary<NSString *, NSNumber *> *TMCollectBattery(void) {
     }
     NSDictionary *props = CFBridgingRelease(rawProps);
     IOObjectRelease(smart);
+    // Un Mac de bureau publie quand même le service, sans batterie derrière : 0 % ne veut rien dire.
+    if (props[@"BatteryInstalled"] && ![props[@"BatteryInstalled"] boolValue]) return nil;
     BOOL hasTemperature = [props[@"Temperature"] isKindOfClass:NSNumber.class];
     return TMBatteryValues(props, hasTemperature ? NAN : TMBatterySMCTemperature());
 }
@@ -920,13 +961,14 @@ TMSystemMonitor *TMSystemMonitorCreate(void) {
     // L'état inter-échantillons de chaque collecteur vit dans les captures des blocs.
     NSMutableData *cpuTicks = [NSMutableData data];
     NSMutableDictionary *networkState = [NSMutableDictionary dictionary];
+    NSMutableDictionary *memoryState = [NSMutableDictionary dictionary];
     __block uint64_t diskRead = 0, diskWrite = 0;
     __block NSTimeInterval diskAt = 0;
 
     return [[TMSystemMonitor alloc] initWithCollectors:@{
         @"cpu":     ^{ return TMCollectCPU(cpuTicks); },
         @"gpu":     ^{ return TMCollectGPU(); },
-        @"ram":     ^{ return TMCollectRAM(); },
+        @"ram":     ^{ return TMCollectRAM(memoryState); },
         @"network": ^{ return TMCollectNetwork(networkState); },
         @"disk":    ^{ return TMCollectDisk(&diskRead, &diskWrite, &diskAt); },
         @"battery": ^{ return TMCollectBattery(); },

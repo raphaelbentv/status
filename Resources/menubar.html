@@ -2,251 +2,112 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="themes.css">
-<link rel="stylesheet" href="themes/blueprint.css">
-<link rel="stylesheet" href="themes/phosphore.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="quota-view.css">
+<link rel="stylesheet" href="popup-themes.css">
 <script src="i18n.js"></script>
 <script src="quota-core.js"></script>
-<link rel="stylesheet" href="themes/moderne.css">
-<link rel="stylesheet" href="themes/dark.css">
-<link rel="stylesheet" href="themes/neon.css">
-<link rel="stylesheet" href="themes/holograme.css">
-<link rel="stylesheet" href="themes/ion.css">
-<link rel="stylesheet" href="themes/bento.css">
-<link rel="stylesheet" href="themes/widget.css">
-<link rel="stylesheet" href="themes/synthwave.css">
-<link rel="stylesheet" href="themes/circuit.css">
+<script src="quota-view.js"></script>
 <style>
-  /* Le thème actif vient de themes.css ([data-theme] sur <html>, poussé par renderMenu()) ;
-     cyan = OpenAI, violet = Claude reste la convention par défaut, mais chaque thème peut
-     réassigner --blue/--purple à ses deux teintes propres. */
-  *{box-sizing:border-box}
-  html,body{width:100%;height:100%;margin:0;overflow:hidden;color:var(--text);font:12.5px/1.4 var(--font);
-    background:var(--bg);
-    background-image:var(--bg-image,linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px));
-    background-size:var(--bg-size,22px 22px,22px 22px)}
-  button{font:inherit;color:inherit}
-  .popover{height:100%;display:flex;flex-direction:column;clip-path:var(--clip,none)}
-  /* min-height:0 + overflow-y:auto : filet de sécurité — si le contenu dépasse (Fable +
-     coût + métriques), la zone défile au lieu de pousser le pied de page hors du popover. */
-  /* Une seule grille pour les deux fournisseurs, plutôt que deux colonnes empilant chacune son
-     contenu : chaque donnée (nom, valeur, fenêtre, reset, sous-jauges, fraîcheur, coût) occupe une
-     rangée commune, si bien que les lignes se comparent à l'horizontale. Claude a des sous-jauges
-     qu'OpenAI n'a pas ; la rangée existe des deux côtés et reste vide en face au lieu de décaler
-     tout ce qui suit. La huitième rangée, sans contenu, absorbe le vide restant. */
-    flex:1;min-height:0;overflow-y:auto}
-  /* Nom du compte retenu, quand il y en a plusieurs : sans lui le chiffre ne dit pas de qui il parle. */
-  .value .unit{font-size:.42em;margin-left:.08em;opacity:.65;font-weight:400}
-  .value{font-size:44px;line-height:1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--provider);text-shadow:var(--value-glow,none)}
-  .reset{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:5px}
-  /* Même trame que la fenêtre principale : une mesure, pas une progression — hachure par
-     défaut (blueprint/phosphore), qu'un thème peut remplacer par un aplat ou un dégradé
-     (voir themes.css). --provider est réellement hérité ici, contrairement à un alias
-     --rail-fill qui figerait var(--provider) invalide à son propre niveau de déclaration. */
-  .rail{height:10px;background:rgba(255,255,255,.03);border:1px solid var(--hair);margin-top:7px;overflow:hidden}
-  .rail i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--provider) 0 2px,color-mix(in srgb,var(--provider) 45%,transparent) 2px 4px);box-shadow:var(--edge-glow,none);transition:width .3s ease}
-  .account-note{margin-top:11px;color:var(--muted);font-size:12px;min-height:24px}
-  .account-note.stale{color:var(--amber);font-weight:700}
-  .account-note.live{color:var(--green)}
-  .extra-credits{margin-top:9px;padding-top:8px;border-top:1px solid var(--hair);font-size:12px}
-  .extra-credits span,.extra-credits small{display:block;color:var(--muted)}
-  .extra-credits strong{display:block;margin-top:3px;font-variant-numeric:tabular-nums}
-  /* Métriques système — mêmes marques que l'onglet Moniteur (paire validée), présence
-     conditionnelle : une tuile n'existe que si sa source répond. */
-  .metrics{display:flex;flex-wrap:wrap;gap:1px;background:var(--hair);border-top:1px solid var(--hair-strong);flex:none}
-  /* Ligne batterie : pleine largeur sous les tuiles, les chiffres de santé d'un coup d'œil. */
-  .mline{flex-basis:100%;display:flex;gap:8px;align-items:baseline;background:var(--panel-bg-strong);padding:6px 8px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:0}
-  .mline .mlabel{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;flex:none}
-  .mline span:last-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .mtile{flex:1;background:var(--panel-bg-strong);padding:7px 8px 6px;min-width:0}
-  .mtile .mlabel{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-  .mtile .mvalue{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;margin:1px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .mtile svg{display:block;width:100%;height:14px}
-  .mtile .line{fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke}
-  /* Outils machine — rien à voir avec les quotas, d'où la séparation visuelle nette. */
-  .tools{display:flex;gap:1px;background:var(--hair-strong);border-top:1px solid var(--hair-strong);flex:none}
-  .tool{flex:1;border:0;background:var(--panel-bg-strong);color:var(--muted);padding:10px 6px;cursor:pointer;font:inherit;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:5px;text-transform:lowercase;letter-spacing:.05em}
-  .tool:hover{background:var(--soft);color:var(--text)}
-  .tool.on{color:var(--blue);background:rgba(103,232,249,.12)}
-  .tool .glyph{font-size:15px;line-height:1;height:15px;display:flex;align-items:center;justify-content:center}
-  /* Pleine largeur, segments à parts égales : la rangée leur appartient entièrement. */
-  .segmented{display:flex;border:1px solid var(--hair-strong);overflow:hidden;flex:1}
-  .seg{flex:1;border:0;background:transparent;color:var(--muted);padding:6px 4px;cursor:pointer;font:inherit;font-size:12px;border-radius:0;white-space:nowrap;
-    /* Un nom de compte peut être long (« contact@venio.paris's Organization ») : il se tronque
-       plutôt que d'élargir son segment et d'écraser les autres. */
-    overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .seg+.seg{border-left:1px solid var(--hair-strong)}
-  .seg:hover{background:var(--soft);color:var(--text)}
-  .seg.on{background:rgba(103,232,249,.14);color:var(--blue);font-weight:700}
-  .account-action{border:1px solid var(--provider);color:var(--provider);background:color-mix(in srgb,var(--provider) 10%,transparent);border-radius:var(--radius);padding:6px 9px;margin-top:9px;cursor:pointer;font-size:12px;font-weight:700}
-  /* Deux rangées, et non une : à six segments, le sélecteur ne laissait plus la place au message
-     de backoff (« ⚠ pause · retry dans 39 min », 154 px) qui débordait alors le pied de page.
-     Le popover a du vide vertical à revendre — mieux vaut le dépenser que tronquer une alerte. */
-  .footer{border-top:1px solid var(--hair-strong);display:flex;flex-direction:column;gap:7px;padding:9px 10px;background:var(--panel-bg-strong);flex:none}
-  .footer-row{display:flex;align-items:center;gap:6px}
-  .footer-row > button.sync{flex:1;min-width:0;text-align:left;color:var(--muted);font-size:12px;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid transparent;background:transparent;
-    padding:5px 6px;border-radius:var(--radius);cursor:pointer;font-family:inherit}
-  .footer-row > button.sync:hover{color:var(--text);border-color:var(--hair);background:var(--soft)}
-  .footer-row > button.sync:disabled{cursor:default;opacity:.7}
-  .footer-row > button.sync:disabled:hover{color:var(--muted);border-color:transparent;background:transparent}
-  /* Ciblé sur les enfants directs de la rangée : « .footer button » l'emportait en spécificité
-     sur « .seg » et figeait les segments à leur largeur de contenu. */
-  .footer-row > button{border:1px solid transparent;background:transparent;padding:6px 7px;border-radius:var(--radius);cursor:pointer;color:var(--muted);white-space:nowrap;flex:none}
-  .footer-row > button:hover{background:var(--soft);border-color:var(--hair);color:var(--text)}
-  .footer-row > button.go{color:var(--blue);font-weight:700}
-  .empty-value{color:var(--provider);opacity:.55}
-  /* Luminosité — rangée compacte sous les outils. Un écran non pilotable est omis ici (voir
-     dashboard pour l'état « sans réponse » détaillé) : le popover est trop dense pour l'expliquer. */
-  .brightness{display:flex;flex-direction:column;gap:1px;background:var(--hair-strong);border-top:1px solid var(--hair-strong);flex:none}
-  .b-row{display:flex;align-items:center;gap:8px;background:var(--panel-bg-strong);padding:7px 10px}
-  .b-sun{font-size:12px;color:var(--blue);flex:none;line-height:1}
-  /* 116 px, largeur fixe : de quoi lire un nom d'écran en entier (« Écran Retina intégré » tenait
-     en « Écran R… » à 44 px), et identique d'une ligne à l'autre pour que les curseurs restent
-     alignés quand plusieurs écrans sont branchés. */
-  .b-label{font-size:12px;color:var(--muted);width:116px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .b-slider{flex:1;-webkit-appearance:none;appearance:none;height:10px;background:rgba(255,255,255,.04);border:1px solid var(--hair);cursor:pointer}
-  .b-slider::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:15px;background:var(--blue);border:1px solid var(--hair-strong);cursor:pointer}
-  .b-value{font-size:12px;color:var(--text);width:28px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
-  /* Extinction d'un écran (rétroéclairage au minimum + image au noir). Rouge quand l'écran est éteint. */
-  .b-off{flex:none;width:22px;height:20px;border:1px solid var(--hair);border-radius:var(--radius);background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:0}
-  .b-off.is-off{border-color:var(--danger);color:var(--danger)}
-
-  .provider-picker{width:100%;padding:7px 6px;margin:8px 0 4px;background:var(--panel-bg-strong);color:var(--text);border:1px solid var(--hair-strong);border-radius:var(--radius);font:inherit;font-size:12px}
-  .primary-rail{margin-top:10px}.rail{height:12px;border-radius:3px}.rail i{background:var(--provider)}
-  .reset{font-size:12px}
-  .popup-notice{padding:10px 12px;border-bottom:1px solid var(--amber);font-size:12px;color:var(--amber);display:flex;gap:10px;align-items:center;justify-content:space-between;flex:none}.popup-notice button{background:none;border:1px solid var(--amber);border-radius:var(--radius);padding:5px;cursor:pointer}
-  button:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.popover{--muted:color-mix(in srgb,var(--text) 75%,var(--bg))}.mac-tools{flex:none;background:var(--panel-bg-strong);border-top:1px solid var(--hair-strong)}.mac-tools>summary{padding:9px 14px;color:var(--text);cursor:pointer}.value.critical{color:var(--danger)}.value.warning{color:var(--amber)}
-  .fans{padding:10px 14px 11px;border-top:1px solid var(--hair-strong);background:var(--panel-bg-strong);flex:none}
-  .fan-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:7px}
-  .fan-head strong{font-size:12px;text-transform:lowercase;letter-spacing:.06em;color:var(--text)}
-  .fan-head span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-  .fan-row{display:flex;align-items:center;gap:8px;margin-top:6px}
-  .fan-row .account-action{--provider:var(--blue);margin-top:0;flex:none;padding:7px 12px}
-  .fan-state{flex:1;font-size:12px;font-weight:700;color:var(--muted)}.fan-state.on{color:var(--blue)}
-  .fan-note{display:block;color:var(--muted);font-size:12px;margin-top:7px;line-height:1.4}
-  /* Cartes fournisseur côte à côte : volume hebdo en grand, jauge, renouvellement, puis la 5 h. */
-  .providers{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;align-content:start;gap:8px;padding:10px;flex:1;min-height:0;overflow-y:auto}
-  .quota-card{background:var(--panel-bg);border:1px solid var(--hair);border-top:2px solid var(--provider);border-radius:var(--radius);padding:10px 10px 8px;min-width:0;display:flex;flex-direction:column}
-  .quota-card header{display:flex;flex-direction:column;align-items:stretch;gap:5px;margin-bottom:6px;min-width:0}
-  .provider-name{font-size:12px;font-weight:700;color:var(--provider);text-transform:lowercase;letter-spacing:.06em}
-  .account-name{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .quota-card .provider-picker{margin:0;width:100%;padding:3px 6px;font-size:11.5px}
-  .quota-main{display:flex;flex-direction:column;gap:6px}
-  .quota-main .value{font-size:34px}
-  .quota-side{min-width:0}
-  .quota-label{font-size:12px;color:var(--muted)}
-  .quota-side .primary-rail{margin-top:6px}
-  /* Une seule ligne, tronquée au pire : un retour à la ligne laissait « h » seul au bout. */
-  .quota-side .reset{margin-top:5px;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .session-row{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"l t v" "r r r" "x x x";align-items:center;gap:5px 8px;margin-top:8px;padding-top:7px;border-top:1px solid var(--hair);font-size:12px;color:var(--muted)}
-  .session-row>span{grid-area:l}.session-row>b{grid-area:v;justify-self:end;color:var(--text);font-variant-numeric:tabular-nums}
-  .session-row>.rail{grid-area:r}.session-row>small{grid-area:t;font-size:12px;font-variant-numeric:tabular-nums}
-  .exhaust{margin-top:3px;font-size:11.5px;font-weight:700;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .session-row>.sx{grid-area:x;margin:0}
-  .rail.thin{height:6px;margin:0;border-radius:3px}
-  .switch-hint{font-size:11.5px;font-weight:700;color:var(--green);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .quota-card footer{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:auto;padding-top:8px;min-width:0;width:100%}
-  .quota-card .account-note{margin:0;min-height:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quota-card .who{color:var(--text);font-weight:700;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .quota-card .account-action{margin:0}
-  /* Crédits calés en bas des deux cartes : ils tombent à la même hauteur même quand une seule
-     des deux a une ligne 5 h. Le pied suit sans second « auto », qui se partagerait le vide. */
-  .quota-card .extra-credits~footer{margin-top:0}
-  .quota-card .session-row{margin-bottom:8px}
-  .quota-card .extra-credits{margin-top:auto;padding-top:9px}
-  /* Crédits API : sous les deux cartes, sur toute la largeur. Estimation, jamais un solde lu. */
-  /* Liste compacte : une ligne par compte — nom, jauge (la part RESTANTE se remplit — l'inverse des
-     cartes), 5 h en retrait pour Claude, puis le % hebdo restant. Colonnes fixes pour que les
-     jauges s'alignent d'une ligne à l'autre. */
-  .account-list{grid-column:1/-1;background:var(--panel-bg);border:1px solid var(--hair);border-radius:var(--radius);padding:8px 10px 4px}
-  .account-list>header{font-size:12px;font-weight:700;color:var(--text);text-transform:lowercase;letter-spacing:.06em;margin-bottom:3px}
-  .al-row{display:grid;grid-template-columns:8px minmax(0,140px) minmax(40px,1fr) 52px 40px;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--hair);font-size:12px;font-variant-numeric:tabular-nums}
-  .al-row:first-of-type{border-top:0}
-  .al-row>i{width:8px;height:8px;border-radius:50%;background:var(--provider)}
-  .al-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
-  .al-row .rail{height:6px;margin:0;border-radius:3px}
-  .al-row>.al-gap{height:6px}
-  .al-row>small{color:var(--muted);text-align:right;white-space:nowrap}
-  .al-row>b{text-align:right}.al-row>b.warning{color:var(--amber)}.al-row>b.critical{color:var(--danger)}
-  .al-row.off>span,.al-row.off>b{color:var(--muted)}
-.sleep-strip{flex:none;padding:6px 10px;border-top:1px solid var(--amber);background:var(--panel-bg-strong);font-size:12px;color:var(--amber);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lid-strip{flex:none;display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid var(--hair-strong);background:var(--panel-bg-strong);font-size:12px}
-  .lid-strip .lid-title{color:var(--text);font-weight:700;white-space:nowrap;display:inline-block}.lid-strip .lid-title::first-letter{text-transform:uppercase}
-  .lid-strip .lid-state{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .lid-strip .lid-state.on{color:var(--blue)}
-  /* Préfixe html : les thèmes donnent aux segments un padding large qui tronquait « 120 » en « 1… ». */
-  .lid-strip .segmented{flex:none}html .lid-strip .seg{flex:none;min-width:32px;padding:4px 6px;font-size:12px;overflow:visible;text-overflow:clip}
-  .lid-strip .lid-go{flex:none;margin:0;padding:5px 10px}
-  .lid-strip .lid-go:disabled{opacity:.5;cursor:default}
-  .api-credits{grid-column:1/-1;background:var(--panel-bg);border:1px solid var(--hair);border-radius:var(--radius);padding:10px 12px}
-  .api-credits>header{font-size:12px;font-weight:700;color:var(--text);text-transform:lowercase;letter-spacing:.06em;margin-bottom:2px}
-  .api-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 0;border-top:1px solid var(--hair);font-size:12px}
-  .api-row:first-of-type{border-top:0}
-  .api-row>span{color:var(--provider);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .api-row>b{font-variant-numeric:tabular-nums;text-align:right}.api-row>b.warning{color:var(--amber)}.api-row>b.critical{color:var(--danger)}
-  .api-row>.rail{grid-column:1/-1;margin:2px 0 0}
-  .api-row>small{grid-column:1/-1;color:var(--muted);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .api-row>small.error{color:var(--amber)}
+  /* Propre au popup des comptes ; l'habillage commun est dans popup.css. Une seule feuille : des sections
+     séparées par un filet, sans cadres empilés. */
+  .p{gap:0;padding:0}
+  .slot{display:contents}.slot[hidden]{display:none}
+  .sec{padding:11px 14px;border-bottom:1px solid var(--line);min-width:0}
+  .sec:first-child{padding-top:14px}.sec.p-f{border-bottom:0;padding:6px 10px}
+  .sec .p-r{min-height:20px}
+  .bar-pick{margin-top:4px}.line.bar-pick .p-seg{flex:none}.bar-pick .p-seg>button{flex:none;padding:0 12px}
+  /* Outils : l'anneau du bouton est le temps qui reste. */
+  .tools{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;margin:0 -8px}
+  .tool{appearance:none;border:0;background:transparent;border-radius:9px;padding:3px 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;line-height:14px;color:var(--dim)}
+  .tool .o{position:relative;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--fill);color:var(--text)}
+  .tool .o>.ring{position:absolute;inset:0}.tool .o>svg{width:19px;height:19px}
+  .tool>.l{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tool:hover .o,.tool.op .o{background:var(--hover)}.tool:hover,.tool.op{color:var(--text)}
+  .tool.op .o{box-shadow:0 0 0 1.5px var(--text)}
+  .tool.on,.tool.on .o{color:var(--green)}.tool.on.op .o{box-shadow:none}
+  .tool.alert,.tool.alert .o{color:var(--warn)}
+  .panel{padding-top:9px}.panel:empty{display:none}
+  .sw{appearance:none;border:0;padding:0;width:34px;height:20px;border-radius:20px;background:var(--track);position:relative;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:white;transition:transform .16s}
+  .sw.on{background:var(--green)}.sw.on::after{transform:translateX(14px)}
+  @media (prefers-reduced-motion:reduce){.sw::after{transition:none}}
+  /* Quatre niveaux de détail ; au dernier, deux colonnes : les décomptes à gauche, tout le reste à droite. */
+  .col{display:flex;flex-direction:column;gap:inherit;min-width:0}.col[hidden]{display:none}
+  .cols{display:grid;gap:inherit}
+  html[data-level="3"] .cols{grid-template-columns:330px minmax(0,1fr)}
+  html[data-level="3"] #full{border-left:1px solid var(--line)}
+  html:is([data-level="0"],[data-level="1"]) #toolbox{display:none}
+  html[data-level="0"] #syncText{display:none}
+  html[data-level="3"] #tools{display:none}html[data-level="3"] #toolbox .panel{padding:9px 0}html[data-level="3"] #toolbox .slot:not([hidden])~.slot .panel{border-top:1px solid var(--line)}
+  #full .p-seg{flex:none}#full .p-seg>button{flex:none;padding:0 9px}
+  .mini{display:flex;align-items:center;gap:8px;height:26px}.mini .k{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mini .v{min-width:38px;text-align:right}.mini .v.low{color:var(--warn)}
+  .f-acct+.f-acct{border-top:1px solid var(--line);margin-top:9px;padding-top:9px}
+  .f-acct h3{display:flex;align-items:center;gap:8px;margin:0 0 3px;font:600 13px/18px var(--font)}.f-acct h3 .who{margin:0;font-weight:400;font-size:11px}
+  .f-acct .manual-reset{font-size:11px;line-height:16px;margin-top:3px}
+  #full .weekly,#full .model-table :is(th,td){padding-left:0;padding-right:0}#full .weekly{padding:6px 0 0}#full .wk-svg{height:104px}
+  #full .model-table :is(th,td)+:is(th,td){padding-left:12px}
+  .depth{display:flex;align-items:flex-end;gap:1px;height:24px;margin-right:4px;padding:0 3px;border-radius:5px}
+  .depth button{appearance:none;border:0;background:none;padding:4px 2px 6px;height:24px;display:flex;align-items:flex-end}
+  .depth button:focus-visible{outline:1px solid var(--track);outline-offset:-1px;border-radius:4px}
+  .depth i{display:block;width:4px;border-radius:2px;background:var(--track)}.depth button.on i{background:var(--text)}.depth button:hover i{background:var(--accent)}
+  .b-row{display:flex;align-items:center;gap:8px;min-height:28px}
+  .b-row .k{width:92px;flex:none;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .b-row input{appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:18px;margin:0;background:none}
+  .b-row input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--accent) var(--v),var(--track) var(--v))}
+  .b-row input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--text)}
+  .b-row .v{width:36px;text-align:right;flex:none}
+  .b-off{appearance:none;border:0;background:transparent;border-radius:6px;width:22px;height:22px;padding:0;color:var(--dim);flex:none}
+  .b-off:hover{background:var(--hover);color:var(--text)}.b-off.is-off{color:var(--crit)}
+  .b-gap{width:22px;flex:none}
+  .line{display:flex;align-items:center;gap:8px;min-height:26px}
+  .line .state{flex:1;min-width:0;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .line .state.t{color:var(--text)}.line .state.on{color:var(--green)}
+  .line .p-seg{flex:1}.p-t+.line,.line+.line{margin-top:4px}
+  .notice,.line .state.notice{color:var(--warn)}
+  .p-r>.k.wrap{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.p-r>.k.notice{color:var(--warn)}
+  .p-f .sync{width:auto;display:flex;align-items:center;gap:6px;padding:3px 6px;font-size:11px;min-width:0;margin-right:auto}
+  .p-f .sync:disabled{opacity:.6}
+  .p-f .sync span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
-<div class="popover"><div id="notificationNotice"></div><div class="providers" id="providers"></div><div id="sleepStrip"></div><div id="lidStrip"></div><details class="mac-tools"><summary data-i18n="menu.macTools"></summary><div class="metrics" id="metrics"></div><div class="brightness" id="brightness"></div><div class="tools" id="tools"></div><div id="fanControls"></div></details><footer class="footer"><div class="footer-row"><button class="sync" id="sync" onclick="send('refresh')" data-i18n-title="menu.syncTip">…</button><button class="go" onclick="send('openDashboard')" data-i18n="menu.open"></button><button onclick="send('quit')" style="color:var(--danger)" data-i18n-title="menu.quit">×</button></div></footer></div>
+<div class="p" id="popup">
+<div class="cols"><div class="col">
+  <div class="slot" id="notificationNotice"></div>
+  <div class="slot" id="providers"></div>
+  <div class="slot" id="alerts"></div>
+  <section class="sec" id="toolbox"><div class="tools" id="tools"></div>
+    <div class="slot" data-tool="awake" id="awakePanel" hidden></div><div class="slot" data-tool="lid" id="lidStrip" hidden></div><div class="slot" data-tool="fan" id="fanControls" hidden></div><div class="slot" data-tool="displays" id="brightness" hidden></div><div class="slot" data-tool="care" id="carePanel" hidden></div><div class="slot" data-tool="system" id="metrics" hidden></div>
+  </section>
+</div><div class="col" id="full" hidden></div></div>
+  <section class="sec p-f">
+    <button type="button" class="sync" id="sync" data-i18n-title="menu.syncTip" onclick="send('refresh')"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.8 9a5.8 5.8 0 1 1-1.7-4.1M14.8 2.6v2.9h-2.9"/></svg><span id="syncText"></span></button>
+    <span class="depth" id="depth" role="group"></span>
+    <button type="button" data-i18n-title="pop.app.status" data-i18n-aria="pop.app.status" onclick="send('openDashboard')"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2.5"/><path d="M5.5 11.5V9M9 11.5v-5M12.5 11.5V8"/></svg></button>
+    <button type="button" data-i18n-title="menu.quit" data-i18n-aria="menu.quit" onclick="send('quit')"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M9 2.5v6M5.4 4.9a5.7 5.7 0 1 0 7.2 0"/></svg></button>
+  </section>
+</div>
 <script>
 const send=(action,extra={})=>window.webkit?.messageHandlers?.native?.postMessage({action,...extra});
-document.querySelector('.mac-tools').addEventListener('toggle',event=>
-  send('setMacToolsVisible',{visible:event.currentTarget.open}));
 const I=StatusI18n;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {isSession,isWeekly,isCodexSpark,isScopedWeekly,mainWeekly,isFable,used,isConnected,isLive,exhaustAt}=StatusQuota;
-// « À sec vers jeu. 14 h » : seulement si le rythme actuel épuise la fenêtre avant son renouvellement.
-const exhaustLine=(w,cls='exhaust')=>{const at=exhaustAt(w);return at?`<div class="${cls}">${esc(t('q.exhaust',{at:I.date(Math.round(at/3600)*3600000,{weekday:'short',hour:'numeric'})}))}</div>`:''};
-// Même seuils que dashboard.html : data-level pour les thèmes qui colorent l'alerte (≤ 20 % restant : crit, ≤ 45 % : warn).
-const levelOf=value=>value===null?'':100-value<=20?'crit':100-value<=45?'warn':'ok';
-const reset=w=>{
-  if(!w?.resetsAt)return '—';
-  const s=w.resetsAt-Date.now()/1000;
-  if(s<=0)return t('d.reset');
-  const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
-  if(d>0)return t('d.in',{v:`${d} ${t('unit.day')} ${h} ${t('unit.hour')}`});
-  if(h>0)return t('d.in',{v:`${h} ${t('unit.hour')} ${String(m).padStart(2,'0')}`});
-  return t('d.in',{v:`${m} ${t('unit.min')}`});
-};
-const ageLabel=timestamp=>{if(!timestamp)return '';const min=Math.max(0,Math.round((Date.now()/1000-timestamp)/60));return min<1?t('d.now'):min<60?t('d.agoMin',{n:min}):t('d.agoHour',{n:Math.round(min/60)})};
-// Le popover garde deux colonnes, une par fournisseur, et y montre le compte le plus contraint —
-// celui sur lequel il y a quelque chose à décider. La grille tient huit rangées en face l'une de
-// l'autre : y empiler N comptes la ferait éclater, et le détail par compte a déjà sa place dans le
-// tableau de bord. Le nom du compte retenu est affiché dès qu'il y en a plusieurs, sans quoi le
-// chiffre ne dirait pas de qui il parle.
-function pickAccount(accounts,metric){
-  // Un compte épinglé prime : sans cela, basculer depuis la rangée « compte » ne changerait rien
-  // à l'écran et le geste n'aurait aucun retour.
-  const m=parseMetric(metric);
-  if(m.accountId){
-    const pinned=(accounts||[]).find(a=>a.accountId===m.accountId);
-    if(pinned)return pinned;
-  }
-  let best=null,bestValue=-1;
-  (accounts||[]).forEach(account=>{
-    const value=used(mainWeekly(account.windows||[]));
-    if(value!==null&&value>bestValue){best=account;bestValue=value;}
-  });
-  return best||(accounts||[])[0]||null;
-}
+const {PROVIDERS,INK,fin,ring,quotaSev,quotaColor,idealLeft,quotaRing,exhaustLine,reset,resetShort,ageLabel,summaries,accountSummary,hero,lane,dayScale,windowsFor,billingParts,manualResetLine,fableResetBlock,weeklyChart,costTable}=StatusQuotaView;
+Object.assign(INK,{openai:'var(--blue)',claude:'var(--orange)'});
 function selectPopupAccount(provider,accountId){
   if(!accountId)return send('setMenuBarMetric',{value:aggregateMetric(provider,'weekly')});
   if(!lastData?.accounts?.some(a=>a.provider===provider&&a.accountId===accountId))return;
   send('setMenuBarMetric',{value:pinnedMetric(provider,accountId,'weekly')});
 }
-// `remaining` : la jauge montre ce qui reste au lieu de ce qui est consommé (liste des comptes) ;
-// la couleur d'alerte suit toujours la consommation.
-function quotaRail(window,primary=false,thin=false,remaining=false){
-  const value=used(window);
-  if(value===null||!Number.isFinite(value))return '';
-  const color=value>=95?'var(--danger)':value>=80?'var(--amber)':'var(--provider)';
-  return `<div class="rail ${thin?'thin':''} ${primary?'primary-rail':''}" role="meter" aria-label="${t(remaining?'menu.remaining':'menu.consumed',{label:esc(I.label(window.label)||window.windowId||'Quota')})}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${remaining?100-value:value}" aria-valuetext="${t('menu.valueText',{used:I.pct(value),left:I.pct(100-value)})}"><i style="width:${remaining?100-value:value}%;background:${color}"></i></div>`;
-}
+
+const card=(inner,cls='')=>inner?`<section class="sec${cls?' '+cls:''}">${inner}</section>`:'';
+const box=inner=>inner?`<div class="panel">${inner}</div>`:'';
+const title=(label,right='')=>`<div class="p-t"><h2>${label}</h2>${right?`<span>${right}</span>`:''}</div>`;
+const dot=color=>`<i class="dot" style="background:${color}"></i>`;
+const row=(k,v,{color='',after='',cls=''}={})=>`<div class="p-r">${color?dot(color):''}<span class="k cap">${k}</span><span class="v${cls?' '+cls:''}">${v}</span>${after}</div>`;
 function extraCredits(account){
   if(!account)return '';
   const c=account.extraCredits||{},finite=n=>typeof n==='number'&&Number.isFinite(n);
@@ -264,85 +125,139 @@ function extraCredits(account){
   if(c.observedAt&&Date.now()/1000-c.observedAt>120)
     detail=[detail,t('menu.reading',{v:ageLabel(c.observedAt)})].filter(Boolean).join(' · ');
   if(c.status!=='known'||value===t('credits.balanceUnavailable'))return '';  // rien d'utile à dire
-  return `<div class="extra-credits"><span>${t('credits.title')}</span><strong>${esc(value)}</strong>${detail?`<small>${esc(detail)}</small>`:''}</div>`;
+  return row(t('pop.credits'),esc(value))+(detail?`<div class="p-note" style="margin:0 0 2px">${esc(detail)}</div>`:'');
 }
-// Une carte par fournisseur, pleine largeur : le volume hebdo restant en grand, sa jauge et son
-// renouvellement ; la fenêtre 5 h de Claude en ligne compacte. Ni prévision, ni historique de
-// reset, ni sous-quota Fable : seul ce qui fait décider reste.
-function provider(id,name,accounts,metric){
-  const account=pickAccount(accounts,metric);
-  const windows=(account?.windows||[]).filter(w=>!(id==='openai'&&isCodexSpark(w))&&!isFable(w)&&!isScopedWeekly(w)&&isLive(w));
-  const weekly=mainWeekly(windows),session=windows.find(isSession);
-  const connected=isConnected(id,account);
-  const ink=id==='openai'?'var(--blue)':'var(--purple)';
-  const old=account?.stale||(account?.capturedAt&&Date.now()/1000-account.capturedAt>1800);
-  const note=!connected?t('menu.notConnected'):account?.liveSource?t('menu.live'):old?t('menu.stale',{v:ageLabel(account.capturedAt)}):account?.capturedAt?t('menu.measure',{v:ageLabel(account.capturedAt)}):t('menu.waiting');
-  const noteClass=account?.liveSource?'live':old?'stale':'';
-  const value=used(weekly),level=value===null?'empty-value':value>=95?'critical':value>=80?'warning':'';
-  const pinned=parseMetric(metric).accountId;
-  // « le plus contraint » = agrégat : la carte suit seule le compte le plus entamé.
-  const picker=(accounts||[]).length>1?`<select class="provider-picker" aria-label="${t('menu.account',{name})}" onchange="selectPopupAccount('${id}',this.value);this.blur()"><option value="" ${!pinned?'selected':''}>${t('menu.mostUsed')}</option>${accounts.map(a=>`<option value="${esc(a.accountId)}" ${pinned&&a.accountId===account?.accountId?'selected':''}>${esc(a.label)}</option>`).join('')}</select>`
-    :account?`<span class="account-name">${esc(account.label)}</span>`:'';
-  const action=!connected?`<button class="account-action" onclick="send('${account?(id==='openai'?'loginOpenAI':'connectClaudeWeb'):'addAccount'}',${account?`{accountId:'${account.accountId}'}`:`{provider:'${id}'}`})">${account?t('menu.connect'):t('menu.addAccount')}</button>`:'';
-  const sessionRow=session?`<div class="session-row" data-level="${levelOf(used(session))}"><span>5 h</span><div class="rail thin"><i style="width:${used(session)}%"></i></div><b>${I.pct(100-used(session))}</b><small>${reset(session)}</small>${exhaustLine(session,'exhaust sx')}</div>`:'';
-  return `<section class="quota-card" data-provider="${id}" data-level="${levelOf(value)}" style="--provider:${ink}">
-    <header><span class="provider-name">${name}</span>${picker}</header>
-    <div class="quota-main"><div class="value ${level}">${value===null?'—':(100-value)+'<span class="unit">%</span>'}</div>
-      <div class="quota-side"><div class="quota-label">${t('menu.leftThisWeek')}</div>${quotaRail(weekly,true)}<div class="reset">${weekly?t('menu.renewal',{v:reset(weekly)}):'—'}</div>${exhaustLine(weekly)}</div></div>
-    ${sessionRow}${extraCredits(account)}
-    <footer>${(accounts||[]).length>1&&!pinned&&account?`<b class="who" title="${esc(account.label)}">${esc(account.label)}</b>`:''}<span class="account-note ${noteClass}">${note}</span>${switchLine(account)}${action}</footer></section>`;
+
+// Compte montré en tête : celui sur lequel on a cliqué, sinon le prochain à se renouveler.
+let chosenAccount=null;
+const chosen=rows=>rows.find(x=>x.account.accountId===chosenAccount)||rows.find(x=>x.weekly)||rows[0]||null;
+function chooseAccount(id){chosenAccount=id;if(lastData)renderMenu(lastData);}
+// Ce qui ne concerne que le compte choisi : fenêtre 5 h, crédits, bascule conseillée, connexion, et le
+// compte que montre l'icône de la barre des menus.
+function accountDetail(rows,x,metrics){
+  const a=x.account,id=esc(a.accountId),s=x.session,c=a.extraCredits||{},lines=[];
+  if(s)lines.push(`<div class="p-r session" title="${t('menu.renewal',{v:reset(s)})}"><span class="k">5 ${t('unit.hour')}</span><span class="when">↻ ${resetShort(s)}</span><span class="v ${quotaSev(used(s))}">${I.pct(100-used(s))}</span>${quotaRing(s,INK[a.provider],15,2.5)}</div>${exhaustLine(s,'note exhaust')}`);
+  // Un solde nul sans usage supplémentaire n'apprend rien : la ligne est omise.
+  if(!(c.unit==='money'&&c.balance===0))lines.push(extraCredits(a));
+  lines.push(switchLine(a));
+  if(!x.connected)lines.push(`<button class="p-b go wide" data-id="${id}" onclick="send('${a.provider==='openai'?'loginOpenAI':'connectClaudeWeb'}',{accountId:this.dataset.id})">${t('menu.connect')}</button>`);
+  if(rows.filter(r=>r.account.provider===a.provider).length>1){
+    const pinned=parseMetric(metrics(a.provider)).accountId;
+    const seg=(label,on,value,tip='')=>`<button type="button" class="${on?'on':''}"${tip?` title="${tip}"`:''} aria-pressed="${on}" data-f="bar-${value?'one':'all'}" data-id="${value}" onclick="selectPopupAccount('${a.provider}',this.dataset.id)">${label}</button>`;
+    lines.push(`<div class="line bar-pick"><span class="state">${t('pop.inBar')}</span><span class="p-seg" role="group" aria-label="${t('pop.inBar')}">${seg(t('pop.thisAccount'),pinned===a.accountId,id)}${seg(t('pop.auto'),!pinned,'',t('menu.mostUsed'))}</span></div>`);
+  }
+  return card(lines.filter(Boolean).join(''));
 }
-// Liste compacte de tous les comptes, même ordre que le tableau de bord (prochain renouvellement).
-// Les cartes ci-dessus ne montrent qu'un compte par fournisseur : ici on les voit tous d'un coup.
-function accountSummary(account){
-  const windows=(account.windows||[]).filter(w=>!isCodexSpark(w)&&!isFable(w)&&!isScopedWeekly(w)&&isLive(w));
-  const weekly=mainWeekly(windows),session=windows.find(isSession);
-  const connected=isConnected(account.provider,account);
-  return {account,weekly:connected?weekly:null,session:connected?session:null};
+// Quatre niveaux, du plus laconique au plus complet : éclair, résumé, standard, complet.
+const QUOTA_LEVELS=[0,1,2,3];
+const levelOf=data=>QUOTA_LEVELS.includes(data?.prefs?.quotaDetail)?data.prefs.quotaDetail:2;
+const miniLine=x=>`<div class="mini" title="${esc(x.weekly?t('menu.renewal',{v:reset(x.weekly)}):'')}">${dot(INK[x.account.provider])}<span class="k" title="${esc(x.account.label)}">${esc(x.account.label)}</span><span class="when">${x.weekly?resetShort(x.weekly):t('menu.notConnected')}</span><span class="v ${x.sev||(x.margin!==null&&x.margin<0?'low':'')}">${x.left===null?'—':I.pct(x.left)}</span></div>`;
+const depthPicker=level=>QUOTA_LEVELS.map(l=>`<button type="button" class="${l<=level?'on':''}" aria-pressed="${l===level}" title="${esc(`${t('qd.'+l)} — ${t('qd.'+l+'.desc')}`)}" aria-label="${t('qd.'+l)}" data-f="depth-${l}" onclick="send('setQuotaDetail',{level:${l}})"><i style="height:${5+l*3}px"></i></button>`).join('');
+// Niveau complet : tout ce que l'on sait de chaque compte, la courbe des 7 jours et les coûts.
+let costPeriod='d8';
+function setCostPeriod(key){costPeriod=key;if(lastData)renderMenu(lastData);}
+function fullAccount(x){
+  const a=x.account,b=billingParts(a),c=a.extraCredits||{},main=x.weekly,who=a.provider==='openai'?(a.email&&a.email!==a.label?a.email:''):(a.orgName||'');
+  const others=x.connected?windowsFor(a.provider,a).filter(w=>w.windowId!==main?.windowId&&isLive(w)):[];
+  const old=a.stale||!a.liveSource;
+  return `<div class="f-acct"><h3>${dot(INK[a.provider])}${esc(a.label)}${who?`<span class="who">${esc(who)}</span>`:''}</h3>${x.connected?'':`<div class="p-note warn">${t('menu.notConnected')}</div>`}${
+    b?`<div class="p-r" title="${b.tip}"><span class="k">${t(b.estimated?'billing.around':'billing.on',{date:b.date})}</span><span class="v${b.days<=3?' warn':''}">${[b.plan,b.when].filter(Boolean).join(' · ')}</span></div>`:''}${
+    others.map(w=>`<div class="p-r"><span class="k">${esc(I.label(w.label))}</span><span class="when">↻ ${resetShort(w)}</span><span class="v ${quotaSev(used(w))}">${I.pct(100-used(w))}</span></div>${exhaustLine(w,'note exhaust')}`).join('')}${
+    c.unit==='money'&&c.balance===0?'':extraCredits(a)}${main?manualResetLine(main,a):''}${fableResetBlock(a)}${switchLine(a)}${
+    x.connected&&old&&a.capturedAt?`<div class="p-note${a.stale?' warn':''}">${t('menu.reading',{v:ageLabel(a.capturedAt)})}</div>`:''}${a.error?`<div class="p-note warn">${esc(I.tm(a.error))}</div>`:''}</div>`;
 }
-function accountList(accounts){
-  const rows=(accounts||[]).map(accountSummary);
-  if(rows.length<2)return '';  // un seul compte : la carte du fournisseur le montre déjà
-  rows.sort((a,b)=>StatusQuota.compareByReset(a.account,b.account));
-  const row=({account,weekly,session})=>{
-    const value=used(weekly),level=value===null?'':value>=95?'critical':value>=80?'warning':'';
-    const ink=account.provider==='openai'?'var(--blue)':'var(--purple)';
-    const rail=value===null?'<div class="al-gap"></div>':quotaRail(weekly,false,true,true);
-    return `<div class="al-row ${value===null?'off':''}" style="--provider:${ink}"><i></i><span title="${esc(account.label)}">${esc(account.label)}</span>${rail}<small>${session?'5 h '+I.pct(100-used(session)):''}</small><b class="${level}">${value===null?'—':I.pct(100-value)}</b></div>`;
-  };
-  return `<section class="account-list"><header>${t('menu.accountList')}</header>${rows.map(row).join('')}</section>`;
+function fullView(data){
+  const rows=summaries(data.accounts),chart=weeklyChart(data),costs=data.costs?costTable(data.costs,costPeriod):'';
+  const period=`<span class="p-seg">${['d8','d30'].map(k=>`<button type="button" class="${costPeriod===k?'on':''}" aria-pressed="${costPeriod===k}" data-f="cost-${k}" onclick="setCostPeriod('${k}')">${t('cost.'+k)}</button>`).join('')}</span>`;
+  return (rows.length?card(rows.map(fullAccount).join('')):'')+(chart?card(title(t('weekly.title'))+chart):'')+(costs?card(title(t('cost.title'),period)+costs+`<div class="p-note">${t('cost.note')}</div>`):'');
+}
+function accountsView(accounts,metrics=()=>null,level=2){
+  const rows=summaries(accounts),x=chosen(rows);
+  const missing=Object.keys(PROVIDERS).filter(id=>!rows.some(r=>r.account.provider===id))
+    .map(id=>`<div class="line"><span class="state">${PROVIDERS[id]}</span><button class="p-b${x?'':' go'}" onclick="send('addAccount',{provider:'${id}'})">${t('menu.addAccount')}</button></div>`).join('');
+  if(!x)return card(missing);
+  if(level===0)return card(rows.map(miniLine).join('')+missing);
+  return card(hero(rows,x)+rows.map(r=>lane(r,r===x&&rows.length>1)).join('')+(rows.some(r=>r.weekly)?dayScale():'')+missing)+(level>=2?accountDetail(rows,x,metrics):'');
 }
 // Comptes API : une ligne par compte. Le reste est estimé (solde saisi − coûts relevés) ou celui
 // d'un budget mensuel ; sans l'un ni l'autre, la dépense du mois. Rien si aucun compte API.
 const usd=v=>typeof v==='number'&&Number.isFinite(v)?I.money(v,'USD',Math.abs(v)>=100?0:2):'—';
 function apiCreditRow(a){
-  const ink=a.provider==='openai'?'var(--blue)':'var(--purple)';
-  const level=a.severity>=2?'critical':a.severity===1?'warning':'';
+  const cls=a.severity>=2?'crit':a.severity===1?'warn':'';
   let value='—';
   if(a.hasData)value=a.mode==='prepaid'?'≈ '+usd(Math.max(0,a.remainingUSD)):a.mode==='budget'?t('api.menu.budgetLeft',{v:usd(Math.max(0,a.remainingUSD))}):t('api.menu.month',{v:usd(a.monthUSD)});
-  const rail=a.hasData&&typeof a.fraction==='number'?`<div class="rail thin"><i style="width:${Math.round(a.fraction*100)}%"></i></div>`:'';
   const detail=!a.keyConfigured?t('api.menu.noKey'):a.error?t(a.error):a.hasData?t('api.menu.detail',{today:usd(a.todayUSD),age:a.updatedAt?ageLabel(a.updatedAt/1000):'—'}):t('api.note.waiting');
-  return `<div class="api-row" style="--provider:${ink}"><span title="${esc(a.label)}">${esc(a.label)}</span><b class="${level}">${value}</b>${rail}<small class="${a.error||!a.keyConfigured?'error':''}">${esc(detail)}</small></div>`;
+  const color=cls==='crit'?'var(--crit)':cls==='warn'?'var(--warn)':a.provider==='openai'?INK.openai:INK.claude;
+  const gauge=a.hasData&&fin(a.fraction)?ring(15,2.5,a.fraction*100,color):'';
+  return `<div class="api-row"><div class="p-r">${dot(a.provider==='openai'?INK.openai:INK.claude)}<span class="k app" title="${esc(a.label)}">${esc(a.label)}</span><span class="v ${cls}">${value}</span>${gauge}</div><div class="p-note${a.error||!a.keyConfigured?' warn':''}" style="margin:0 0 3px 14px">${esc(detail)}</div></div>`;
 }
-function apiCredits(accounts){
-  if(!(accounts||[]).length)return '';
-  return `<section class="api-credits"><header>${t('api.menu.title')}</header>${accounts.map(apiCreditRow).join('')}</section>`;
+const apiCredits=accounts=>(accounts||[]).length?card(title(t('api.menu.title'))+accounts.map(apiCreditRow).join('')):'';
+
+// ── Outils du Mac ──────────────────────────────────────────────────────────────
+const G=body=>`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const GLYPH={lid:G('<path d="M4 12.5V6a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 16 6v6.5M2.5 15.5h15"/>'),
+  awake:G('<path d="M4 8h9.5v4.5A3.5 3.5 0 0 1 10 16H7.5A3.5 3.5 0 0 1 4 12.5zM13.5 9H15a2 2 0 0 1 0 4h-1.5M7 5.5V3.7M10.5 5.5V3.7"/>'),
+  fan:G('<circle cx="10" cy="10" r="1.5"/><path d="M10 8.5C7.8 7 7.8 3 10.6 3c2.6 0 2.4 3 .9 5.5M11.3 10.8c2.4-1.2 5.8.8 4.4 3.2-1.3 2.3-3.8.6-5.2-2M8.7 10.8c.1 2.7-3.3 4.7-4.7 2.3C2.7 10.9 5.4 9.6 8.3 9.7"/>'),
+  displays:G('<circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.4M10 15.8v1.4M2.8 10h1.4M15.8 10h1.4M4.9 4.9l1 1M14.1 14.1l1 1M15.1 4.9l-1 1M5.9 14.1l-1 1"/>'),
+  system:G('<path d="M3.5 13.5a7 7 0 1 1 13 0M10 11.5l3-3.5"/><circle cx="10" cy="12" r="1"/>'),
+  ram:G('<rect x="2.5" y="6" width="15" height="6.5" rx="1.3"/><path d="M5.5 12.5v2.5M10 12.5v2.5M14.5 12.5v2.5M6 9.2h2M12 9.2h2"/>'),
+  keyboard:G('<rect x="2" y="5" width="16" height="10" rx="2"/><path d="M5 8.3h.1M8.3 8.3h.1M11.6 8.3h.1M14.9 8.3h.1M7 11.8h6"/>'),
+  moon:'<svg class="p-i" style="color:var(--warn)" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M16 11.6A6.6 6.6 0 0 1 8.4 4 6.6 6.6 0 1 0 16 11.6z"/></svg>'};
+// Part de temps restante d'une minuterie. Le service ne donne que le reste : la durée totale est celle
+// demandée ici, sinon la plus longue observée depuis le démarrage.
+const timers={};
+function timerShare(kind,seconds,active){
+  const one=timers[kind]||(timers[kind]={total:0,live:false});
+  if(!active){if(one.live){one.total=0;one.live=false}return 0}
+  one.live=true;one.total=Math.max(one.total,seconds||0);
+  return one.total?Math.min(100,(seconds||0)/one.total*100):0;
 }
-// Le clavier est dessiné, pas écrit : U+2328 (⌨) n'a pas de glyphe dans la police système et
-// macOS le rendait en rectangle vide. La lune, elle, existe bel et bien.
-const GLYPH_KEYBOARD='<svg viewBox="0 0 20 14" width="17" height="12" fill="none" stroke="currentColor" stroke-width="1.3">'
-  +'<rect x="1" y="1" width="18" height="12" rx="2"/><path d="M4.5 5h1M8 5h1M11.5 5h1M15 5h1M4.5 8h1M8 8h1M11.5 8h1M15 8h1M6.5 10.7h7" stroke-linecap="round"/></svg>';
-const GLYPH_RAM='<svg viewBox="0 0 16 14" width="15" height="12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="3" width="14" height="6" rx="1.2"/><path d="M4 9v3M8 9v3M12 9v3" stroke-linecap="round"/></svg>';
-function tools(tl){
-  const btn=(action,glyph,label,active)=>`<button class="tool ${active?'on':''}" onclick="send('${action}')"><span class="glyph">${glyph}</span>${label}</button>`;
-  const awake=tl?.awake||{},ram=tl?.ramClean||{},lock=tl?.keyboardLock||{},lid=tl?.lidMode||{};
-  // « blocked » = permission Accessibilité refusée : le libellé le dit, et re-cliquer re-tente
-  // après l'avoir accordée dans Réglages système.
-  const lidN={n:Math.ceil((lid.remainingSeconds||0)/60)},lidAuto=['running','stopping'].includes(lid.auto?.state);
-  return btn('showLidMode','▱',lid.active&&!lid.unconfirmed?(lid.constant?t('menu.lidConstant'):lidAuto?t('menu.lidAuto',lidN):t('menu.lidShort',lidN)):t('menu.lid'),lid.active&&!lid.unconfirmed)
-    +btn('toggleAwake','☾',awake.active?t('menu.awakeOn'):t('menu.awake'),awake.active)
-    +btn('cleanRam',GLYPH_RAM,ram.status==='running'?t('menu.ramRunning'):ram.status==='done'?t('menu.ramDone',{v:(ram.freedBytes/1073741824).toFixed(1)}):ram.status==='nothing'?t('menu.ramNothing'):t('menu.ram'),ram.status==='running')
-    +btn('toggleKeyboardLock',GLYPH_KEYBOARD,lock.state==='blocked'?t('menu.allowAccess'):t('menu.cleaning'),lock.state==='locked');
+const SYSTEM_WIDGETS=['cpu','gpu','memory','temperature','network'];
+let openTool=null;
+try{openTool=localStorage.getItem('openTool')||null}catch(e){}
+function toggleTool(id){
+  openTool=openTool===id?null:id;
+  try{localStorage.setItem('openTool',openTool||'')}catch(e){}
+  if(lastData)renderMenu(lastData);
+}
+const lidPending=lid=>Boolean(lid&&(lid.unconfirmed||(lid.restorationPending&&!lid.active)));
+// Un bouton par outil réellement disponible sur ce Mac ; il déplie ses commandes sous la rangée.
+function toolList(tl,data){
+  const awake=tl?.awake||{},ram=tl?.ramClean||{},lock=tl?.keyboardLock||{},lid=tl?.lidMode||{},f=lid.fanBoost||{},min=s=>Math.ceil((s||0)/60);
+  const short=s=>`${min(s)} ${t('unit.min')}`,list=[];
+  list.push({id:'awake',tip:awake.active?t('menu.awakeOn'):t('pop.awake'),on:awake.active,share:100,alert:tl?.sleep?.warning});
+  if(lid.available!==false||lid.authorized){
+    const on=lid.active&&!lid.unconfirmed,lidN={n:min(lid.remainingSeconds)},auto=['running','stopping'].includes(lid.auto?.state);
+    const share=timerShare('lid',lid.remainingSeconds,on&&!lid.constant);
+    list.push({id:'lid',on,alert:lidPending(lid),share:lid.constant?100:share,label:on?(lid.constant?'∞':short(lid.remainingSeconds)):'',
+      tip:on?(lid.constant?t('menu.lidConstant'):auto?t('menu.lidAuto',lidN):t('menu.lidShort',lidN)):t('menu.lid')});
+  }
+  if(!lid.fanlessMac){  // MacBook Air : aucun ventilateur à piloter
+    const curve=tl?.fanMode?.mode==='curve',on=!lid.unconfirmed&&(f.active===true||curve),share=timerShare('fan',f.remainingSeconds,on&&!curve);
+    list.push({id:'fan',on,alert:!curve&&(f.manualOutsideBoost||f.restorationPending),share:curve?100:share,label:on&&!curve?short(f.remainingSeconds):'',tip:curve?fanCurveLabel(tl.fanMode,f):t('w.temp.fans')});
+  }
+  if((data?.displays||[]).some(d=>d.available))list.push({id:'displays',tip:t('disp.brightness')});
+  list.push({id:'care',on:ram.status==='running'||lock.state==='locked',share:100,alert:lock.state==='blocked',tip:`${t('pop.ram')} · ${t('pop.keys')}`});
+  // Les jauges du Mac ont leurs propres popups dès qu'une icône système est affichée.
+  if(data&&!(data.prefs?.menuBarWidgets||[]).some(w=>SYSTEM_WIDGETS.includes(w)))list.push({id:'system',tip:t('pop.tool.system')});
+  return list;
+}
+const GLYPHS={awake:'awake',lid:'lid',fan:'fan',displays:'displays',care:'keyboard',system:'system'};
+function tools(tl,data){
+  return toolList(tl,data).map(x=>`<button type="button" class="tool${x.on?' on':''}${x.alert?' alert':''}${openTool===x.id?' op':''}" data-f="tool-${x.id}" aria-expanded="${openTool===x.id}" title="${esc(x.tip)}" onclick="toggleTool('${x.id}')"><span class="o">${GLYPH[GLYPHS[x.id]]}${x.on?ring(42,2.5,x.share,'var(--green)'):''}</span><span class="l">${x.label||t('pop.tool.'+x.id)}</span></button>`).join('');
+}
+function awakePanel(tl){
+  const on=Boolean(tl?.awake?.active);
+  return box(`<div class="line"><span class="state t">${t('pop.awake')}</span><button type="button" class="sw${on?' on':''}" role="switch" aria-checked="${on}" aria-label="${t('pop.awake')}" data-f="awake" onclick="send('toggleAwake')"></button></div>${tl?.sleep?.warning?'':sleepStrip(tl)}`);
+}
+// « blocked » = permission Accessibilité refusée : le bouton le dit, et re-cliquer re-tente
+// après l'avoir accordée dans Réglages système.
+function carePanel(tl){
+  const ram=tl?.ramClean||{},lock=tl?.keyboardLock||{};
+  const note=ram.status==='done'?t('menu.ramDone',{v:I.num(ram.freedBytes/1073741824,1)}):ram.status==='nothing'?t('menu.ramNothing'):'';
+  const line=(label,note,f,action,text,busy)=>`<div class="line"><span class="state t">${label}</span>${note?`<span class="when">${note}</span>`:''}<button type="button" class="p-b" data-f="${f}" ${busy?'disabled':''} onclick="send('${action}')">${text}</button></div>`;
+  return box(line(t('pop.ram'),note,'ram','cleanRam',ram.status==='running'?t('menu.ramRunning'):t('pop.ram.go'),ram.status==='running')
+    +line(t('pop.keys'),'','keys','toggleKeyboardLock',lock.state==='blocked'?t('menu.allowAccess'):lock.state==='locked'?t('pop.keys.unlock'):t('pop.keys.lock')));
 }
 // Capot fermé : démarrage direct depuis le popup, sans passer par le tableau de bord. Mêmes états
 // et mêmes garde-fous que Réglages › Mac (service autorisé, session active, état à vérifier) ;
@@ -360,15 +275,15 @@ function setLidMinutes(m){
 }
 function startLid(){
   if(lidMinutes===LID_CONSTANT){if(lastData?.tools?.lidMode?.fanlessMac)send('startLidConstant');return;}
-  if(LID_DURATIONS.includes(lidMinutes))send('startLidMode',{minutes:lidMinutes});
+  if(LID_DURATIONS.includes(lidMinutes)){timers.lid={total:lidMinutes*60,live:false};send('startLidMode',{minutes:lidMinutes});}
 }
-// Ligne compacte, seulement s'il y a un blocage : SleepDisabled sans session de Status, ou des apps qui
+// Une ligne, seulement s'il y a un blocage : SleepDisabled sans session de Status, ou des apps qui
 // retiennent la veille (le détail est dans le panneau Système du tableau de bord).
 function sleepStrip(tl){
   const sl=tl?.sleep;if(!sl)return '';
   const names=(sl.groups||[]).map(g=>g.name);
   const text=sl.warning?t('sleep.popup.warn'):names.length?t('sleep.popup.apps',{apps:names.join(', ')}):'';
-  return text?`<div class="sleep-strip" title="${esc(text)}">${esc(text)}</div>`:'';
+  return text?`<div class="p-r" title="${esc(text)}">${GLYPH.moon}<span class="k wrap${sl.warning?' notice':''}">${esc(text)}</span></div>`:'';
 }
 function lidStrip(tl){
   const lid=tl?.lidMode;
@@ -376,22 +291,21 @@ function lidStrip(tl){
   const active=lid.active===true&&!lid.unconfirmed,pending=(lid.restorationPending&&!active)||lid.unconfirmed;
   // Démarrage automatique activé : le titre le dit, l'infobulle donne l'état courant.
   const a=lid.auto||{},st=['idle','starting','running','stopping','manual','cooldown','waiting','paused','unavailable'].includes(a.state)?a.state:'idle';
-  const autoTip=a.enabled?t('lid.auto.state.'+st,{n:Math.max(1,Math.ceil(((st==='cooldown'?a.cooldownSeconds:a.stopInSeconds)||0)/60))}):'';
-  const title=`<span class="lid-title" ${a.enabled?`title="${esc(autoTip)}"`:''}>${a.enabled?t('menu.lidAutoOn'):t('menu.lid')}</span>`;
-  const go=(action,label,extra='')=>`<button class="account-action lid-go" ${lid.busy?'disabled':''} onclick="${action}">${label}</button>${extra}`;
-  let body;
-  if(active)body=`<span class="lid-state on">${['running','stopping'].includes(st)&&a.enabled?`${t('lid.auto.tag')} · `:''}${lid.constant?t('lid.constantActive'):t('lid.remaining',{n:Math.ceil((lid.remainingSeconds||0)/60)})}</span>${go("send('stopLidMode')",t('lid.stopNow'))}`;
-  else if(pending)body=`<span class="lid-state">${t('lid.toCheck')}</span>${go("send('stopLidMode')",t('lid.stopRestore'))}`;
-  else if(lid.authorized)body=`<span class="segmented" role="group" aria-label="${t('lid.durationAria')}">${(lidMinutes===LID_CONSTANT&&!lid.fanlessMac?(lidMinutes=30,LID_DURATIONS):lidChoices(lid)).map(m=>`<button class="seg ${lidMinutes===m?'on':''}" aria-pressed="${lidMinutes===m}" ${m===LID_CONSTANT?`title="${t('lid.constantTip')}" aria-label="${t('lid.constant')}"`:''} onclick="setLidMinutes(${m})">${m===LID_CONSTANT?'∞':m}</button>`).join('')}</span><span class="lid-state">${lidMinutes===LID_CONSTANT?'':t('unit.min')}</span>${go('startLid()',t('lid.start'))}`;
-  else body=`<span class="lid-state">${t('lid.authNote')}</span>${go("send('authorizeLidMode')",lid.approvalRequired?t('lid.openAuth'):t('lid.authorize'))}`;
-  return `<div class="lid-strip" style="--provider:var(--blue)">${title}${body}</div>`;
+  const tip=a.enabled?t('lid.auto.state.'+st,{n:Math.max(1,Math.ceil(((st==='cooldown'?a.cooldownSeconds:a.stopInSeconds)||0)/60))}):'';
+  const head=right=>`<div class="p-t"${tip?` title="${esc(tip)}"`:''}><h2>${a.enabled?t('menu.lidAutoOn'):t('menu.lid')}</h2>${right?`<span>${right}</span>`:''}</div>`;
+  const go=(action,label,main)=>`<button class="p-b ${main?'go':''}" ${lid.busy?'disabled':''} onclick="${action}">${label}</button>`;
+  if(active)return box(head('')+`<div class="line"><span class="state on">${['running','stopping'].includes(st)&&a.enabled?`${t('lid.auto.tag')} · `:''}${lid.constant?t('lid.constantActive'):t('lid.remaining',{n:Math.ceil((lid.remainingSeconds||0)/60)})}</span>${go("send('stopLidMode')",t('lid.stopNow'))}</div>`);
+  if(pending)return box(head('')+`<div class="line"><span class="state notice">${t('lid.toCheck')}</span>${go("send('stopLidMode')",t('lid.stopRestore'),true)}</div>`);
+  if(!lid.authorized)return box(head('')+`<div class="p-note" style="margin:0 0 5px">${t('lid.authNote')}</div>${go("send('authorizeLidMode')",lid.approvalRequired?t('lid.openAuth'):t('lid.authorize'))}`);
+  if(lidMinutes===LID_CONSTANT&&!lid.fanlessMac)lidMinutes=30;
+  return box(head('')+`<div class="line" style="margin-top:4px"><span class="p-seg" role="group" aria-label="${t('lid.durationAria')}">${lidChoices(lid).map(m=>`<button class="seg ${lidMinutes===m?'on':''}" aria-pressed="${lidMinutes===m}" ${m===LID_CONSTANT?`title="${t('lid.constantTip')}" aria-label="${t('lid.constant')}"`:''} onclick="setLidMinutes(${m})">${m===LID_CONSTANT?'∞':m<60?`${m} ${t('unit.min')}`:`${m/60} ${t('unit.hour')}`}</button>`).join('')}</span>${go('startLid()',t('lid.start'),true)}</div>`);
 }
 // Ventilateurs : palier (60 %, 80 %, max) et durée choisis d'un geste, sans champ à saisir. Le
 // natif borne et revalide tout ; le service vérifie la vitesse réelle et rend la main à macOS.
 let fanPercent=100,fanMinutes=15;
 const FAN_LEVELS=[60,80,100],FAN_DURATIONS=[15,30,60];
 function setFanChoice(kind,value){if(kind==='percent')fanPercent=value;else fanMinutes=value;if(lastData)renderMenu(lastData);}
-function startFanBoost(){if(FAN_DURATIONS.includes(fanMinutes)&&FAN_LEVELS.includes(fanPercent))send('startFanBoost',{minutes:fanMinutes,percent:fanPercent});}
+function startFanBoost(){if(FAN_DURATIONS.includes(fanMinutes)&&FAN_LEVELS.includes(fanPercent)){timers.fan={total:fanMinutes*60,live:false};send('startFanBoost',{minutes:fanMinutes,percent:fanPercent});}}
 const fanLevelLabel=p=>p>=100?t('mon.maxCap'):I.pct(p);
 // Mode Courbe (panneau Température) : son boost court n'est pas un « Boost N min » ; « Auto Apple » le coupe aussi.
 const fanCurveLabel=(fm,f)=>t('fan.curve.menu',{preset:t('fan.curve.preset.'+(['silent','performance'].includes(fm.preset)?fm.preset:'balanced')),level:f.active?fanLevelLabel(f.percent||100):t('fan.curve.macos')});
@@ -404,28 +318,24 @@ function fanControls(tools){
   let body,note=f.message?I.tm(f.message):'';
   if(needsStop){
     const state=lid.unconfirmed?t('lid.toCheck'):curve?fanCurveLabel(fm,f):active?t('mon.fanState',{state:f.verified?t('mon.boost'):t('mon.ramp'),level:fanLevelLabel(f.percent||100),n:Math.ceil((f.remainingSeconds||0)/60)}):f.manualOutsideBoost?t('mon.fanManual'):t('fan.backToCheck');
-    body=`<div class="fan-row"><span class="fan-state ${(active&&f.verified)||curve?'on':''}">${state}</span><button class="account-action" ${!service||lid.busy?'disabled':''} onclick="send('stopFanBoost')">${t('fan.autoApple')}</button></div>`;
+    body=`<div class="line"><span class="state ${(active&&f.verified)||curve?'on':''}">${state}</span><button class="p-b" ${!service||lid.busy?'disabled':''} onclick="send('stopFanBoost')">${t('fan.autoApple')}</button></div>`;
     if(lid.unconfirmed)note=I.tm(lid.message||note);
   }else if(service){
-    body=`<div class="fan-row"><span class="segmented">${FAN_LEVELS.map(p=>seg('percent',p,fanLevelLabel(p),fanPercent===p)).join('')}</span></div>
-      <div class="fan-row"><span class="segmented">${FAN_DURATIONS.map(m=>seg('minutes',m,m+' '+t('unit.min'),fanMinutes===m)).join('')}</span><button class="account-action" ${lid.busy?'disabled':''} onclick="startFanBoost()">${t('mon.boost')}</button></div>`;
+    body=`<div class="line"><span class="p-seg">${FAN_LEVELS.map(p=>seg('percent',p,fanLevelLabel(p),fanPercent===p)).join('')}</span></div>
+      <div class="line"><span class="p-seg">${FAN_DURATIONS.map(m=>seg('minutes',m,m+' '+t('unit.min'),fanMinutes===m)).join('')}</span><button class="p-b go" ${lid.busy?'disabled':''} onclick="startFanBoost()">${t('mon.boost')}</button></div>`;
     note=note&&note!=='Auto Apple'?note:t('fan.macControls');
   }else{
-    body=`<div class="fan-row"><button class="account-action" onclick="send('authorizeLidMode')">${lid.authorized?t('fan.updateService'):t('lid.authorize')}</button></div>`;
+    body=`<div class="line"><button class="p-b" onclick="send('authorizeLidMode')">${lid.authorized?t('fan.updateService'):lid.approvalRequired?t('lid.openAuth'):t('lid.authorize')}</button></div>`;
     note=lid.authorized?t('menu.fanUpdateNote'):t('menu.fanInstallNote');
   }
-  return `<div class="fans"><div class="fan-head"><strong>${t('w.temp.fans').replace(/^./,c=>c.toUpperCase())}</strong><span>${rpm?esc(rpm)+' '+t('unit.rpm'):''}</span></div>${body}<small class="fan-note" role="status">${esc(note)}</small></div>`;
+  return box(title(t('w.temp.fans'),rpm?esc(rpm)+' '+t('unit.rpm'):'')+body+`<div class="p-note" role="status">${esc(note)}</div>`);
 }
-// Un curseur par écran pilotable, les non-pilotables omis (popover trop dense pour l'état « sans
-// réponse » détaillé — voir le tableau de bord). Nom tronqué par CSS, pas ici : le survol du
-// popover ne montre pas de tooltip fiable en WKWebView.
+// Un curseur par écran pilotable, les autres omis (le tableau de bord explique pourquoi), puis le
+// rétroéclairage du clavier.
 function brightnessRow(displays){
-  const pilotable=(displays||[]).filter(d=>d.available);
-  if(!pilotable.length)return '';
-  // Un glyphe ☀ ouvre la section : le curseur se lit alors comme « luminosité », pas comme une
-  // jauge quelconque. Interne et externes (dont les écrans Apple) apparaissent chacun sur sa ligne,
-  // puis le rétroéclairage du clavier (kind « keyboard »), signalé par ⌨ au lieu de ☀.
-  return pilotable.map(d=>`<div class="b-row"><span class="b-sun" title="${d.kind==='keyboard'?t('menu.backlight'):t('disp.brightness')} — ${esc(d.name)}">${d.kind==='keyboard'?'⌨':'☀'}</span><span class="b-label" title="${esc(d.name)}">${esc(d.name)}</span><input type="range" class="b-slider" min="0" max="100" value="${d.brightness??0}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${d.id}',value:Number(this.value)})"><span class="b-value">${I.pct(d.brightness??0)}</span>${d.kind==='keyboard'?'':`<button class="b-off ${d.off?'is-off':''}" title="${d.off?t('disp.turnOn'):t('disp.turnOff')} — ${esc(d.name)}" onclick="send('toggleDisplayOff',{id:'${d.id}'})">⏻</button>`}</div>`).join('');
+  const usable=(displays||[]).filter(d=>d.available);
+  if(!usable.length)return '';
+  return box(title(t('disp.brightness'))+usable.map(d=>`<div class="b-row"><span class="k" title="${esc(d.name)}">${d.kind==='keyboard'?t('menu.backlight'):esc(d.name)}</span><input type="range" min="0" max="100" value="${d.brightness??0}" style="--v:${d.brightness??0}%" aria-label="${esc(d.name)}" oninput="this.style.setProperty('--v',this.value+'%');this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${d.id}',value:Number(this.value)})"><span class="v">${I.pct(d.brightness??0)}</span>${d.kind==='keyboard'?'<span class="b-gap"></span>':`<button class="b-off ${d.off?'is-off':''}" title="${d.off?t('disp.turnOn'):t('disp.turnOff')} — ${esc(d.name)}" onclick="send('toggleDisplayOff',{id:'${d.id}'})">⏻</button>`}</div>`).join(''));
 }
 // Grammaire de menuBarMetric, identique à celle du natif (voir StatusQuota.h) :
 //   "lowest" | "<provider>:<kind>" (agrégat) | "acct:<provider>:<accountId>:<kind>" (épinglé).
@@ -445,7 +355,7 @@ const aggregateMetric=(provider,kind)=>`${provider}:${kind}`;
 const pinnedMetric=(provider,accountId,kind)=>`acct:${provider}:${accountId}:${kind}`;
 let lastData=null;
 // Calculée côté natif (TMSwitchSuggestions) : un autre compte du même fournisseur, nettement moins entamé.
-const switchLine=account=>{const s=account&&lastData?.switchSuggestions?.[account.accountId];return s?`<span class="switch-hint">${esc(t('switch.suggest',{label:s.label,v:I.pct(s.usedPercent)}))}</span>`:''};
+const switchLine=account=>{const s=account&&lastData?.switchSuggestions?.[account.accountId];return s?`<div class="note hint switch-hint" title="${esc(t('switch.suggest',{label:s.label,v:I.pct(s.usedPercent)}))}">${esc(t('switch.suggest',{label:s.label,v:I.pct(s.usedPercent)}))}</div>`:''};
 // Le service pousse un état toutes les 5 s (tours/minute des ventilateurs) : réécrire un bloc
 // à chaque fois détruisait le <select> de compte ouvert et effaçait une durée en cours de saisie.
 // On ne remplace donc que ce qui a changé, et jamais un bloc dont un champ a le focus — il sera
@@ -455,62 +365,75 @@ function setHTML(selector,html){
   if(el.dataset.html===html)return;
   const focused=document.activeElement;
   if(focused&&el.contains(focused)&&/^(SELECT|INPUT)$/.test(focused.tagName))return;
+  // Un bouton redessiné sous le doigt garde le focus clavier.
+  const key=focused&&el.contains(focused)?focused.dataset?.f:null;
   el.innerHTML=html;el.dataset.html=html;
+  if(key)[...el.querySelectorAll('[data-f]')].find(b=>b.dataset.f===key)?.focus({preventScroll:true});
 }
 document.addEventListener('focusout',e=>{if(lastData&&/^(SELECT|INPUT)$/.test(e.target.tagName))setTimeout(()=>renderMenu(lastData),0);});
 // Un clic dans un popover ouvert au survol l'épingle : sans cela, le menu natif du sélecteur de
 // compte, qui déborde du popover, faisait croire à une sortie de la souris et tout se refermait.
 document.addEventListener('pointerdown',()=>send('pinPopover'),true);
 function renderMenu(data){
-  document.documentElement.dataset.theme=data.prefs?.theme||'blueprint';
-  const accounts=data.accounts||[];
-  const of=providerId=>accounts.filter(a=>a.provider===providerId);
-  const metric=data.prefs?.menuBarMetric||'claude:weekly';
-  setHTML('#notificationNotice',data.prefs?.notificationsAuthorized===false?`<div class="popup-notice"><span>${t('notice.title')}</span><button onclick="send('openNotificationSettings')">${t('set.title')}</button></div>`:'');
-  setHTML('#providers',provider('openai','OpenAI',of('openai'),data.prefs?.providerMenuMetrics?.openai||metric)+provider('claude','Claude',of('claude'),data.prefs?.providerMenuMetrics?.claude||metric)+accountList(data.accounts)+apiCredits(data.apiAccounts));
+  document.documentElement.dataset.theme=data.prefs?.theme||'modern';
+  const accounts=data.accounts||[],tl=data.tools,level=levelOf(data);
+  document.documentElement.dataset.level=level;
+  const metricOf=id=>data.prefs?.providerMenuMetrics?.[id]||data.prefs?.menuBarMetric||'claude:weekly';
+  setHTML('#notificationNotice',data.prefs?.notificationsAuthorized===false?card(`<div class="line"><span class="state notice">${t('notice.title')}</span><button class="p-b" onclick="send('openNotificationSettings')">${t('set.title')}</button></div>`):'');
+  setHTML('#providers',accountsView(accounts,metricOf,level)+(level?apiCredits(data.apiAccounts):''));
+  const full=document.querySelector('#full');
+  full.hidden=level<3;
+  setHTML('#full',level<3?'':fullView(data));
+  setHTML('#depth',depthPicker(level));
+  document.querySelector('#depth').setAttribute?.('aria-label',t('qd.title'));
+  // À voir sans rien déplier : veille coupée par un autre outil, capot fermé resté dans un état incertain.
+  setHTML('#alerts',card((tl?.sleep?.warning?sleepStrip(tl):'')+(lidPending(tl?.lidMode)?lidStrip(tl):'')));
+  setHTML('#tools',tools(tl,data));
+  setHTML('#awakePanel',awakePanel(tl));
+  setHTML('#lidStrip',lidPending(tl?.lidMode)?'':lidStrip(tl));
+  setHTML('#fanControls',fanControls(tl));
   setHTML('#brightness',brightnessRow(data.displays));
-  setHTML('#sleepStrip',sleepStrip(data.tools));
-  setHTML('#lidStrip',lidStrip(data.tools));
-  setHTML('#tools',tools(data.tools));
-  setHTML('#fanControls',fanControls(data.tools));
-  const sync=document.querySelector('#sync');
-  sync.textContent=data.refreshing
+  setHTML('#carePanel',carePanel(tl));
+  const ids=toolList(tl,data).map(x=>x.id);
+  showTools(level===3?ids:level===2?ids.filter(id=>id===openTool):[]);  // au complet, tous les outils sont dépliés
+  document.querySelector('#syncText').textContent=data.refreshing
     ? t('menu.refreshing')
     : data.backoffUntil
       ? t('menu.pause',{v:reset({resetsAt:data.backoffUntil/1000})})
       : t('menu.updated',{v:I.date(data.updatedAt,{hour:'2-digit',minute:'2-digit'})});
-  sync.disabled=Boolean(data.refreshing);
+  document.querySelector('#sync').disabled=Boolean(data.refreshing);
+  syncHeight();
 }
-// Métriques système : flux séparé, poussé à 1 Hz par le natif tant que le popover est ouvert.
-const CHART_A='#0891B2',CHART_B='#8B5CF6';
+// Un seul panneau à la fois, sauf au niveau complet ; le natif ne relève le moniteur que pendant que ses jauges sont visibles.
+let systemShown=false;
+function showTools(ids){
+  document.querySelectorAll('[data-tool]').forEach(el=>{el.hidden=!ids.includes(el.dataset.tool)});
+  if(ids.includes('system')!==systemShown){systemShown=ids.includes('system');send('setMacToolsVisible',{visible:systemShown})}
+}
+// Le popup a exactement la hauteur de son contenu : mesurée après rendu, poussée au natif.
+let pushedHeight=0;
+function syncHeight(){
+  const measure=()=>{const h=Math.ceil(document.querySelector('#popup').getBoundingClientRect().height);
+    if(!h||Math.abs(h-pushedHeight)<1)return;
+    pushedHeight=h;send('resizeStatusPanel',{height:h})};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(measure);else measure();
+}
+// Métriques système : flux séparé, poussé à la cadence du moniteur tant que l'outil « Système » est ouvert.
 const fmtBytes=v=>{if(v==null||isNaN(v))return '—';const units=['b','kb','mb','gb'].map(k=>t('unit.'+k));let i=0;while(v>=1024&&i<units.length-1){v/=1024;i++}return I.num(i&&v<10?v:Math.round(v),i&&v<10?1:0)+' '+units[i]+'/s'};
-function miniChart(family,specs,percent){
-  const drawn=specs.map(s=>({...s,values:family.series?.[s.key]||[]})).filter(s=>s.values.length>1);
-  if(!drawn.length)return '';
-  const w=80,h=14,len=Math.max(...drawn.map(s=>s.values.length));
-  const max=percent?100:Math.max(1,...drawn.flatMap(s=>s.values));
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${drawn.map(s=>{const offset=len-s.values.length;
-    return `<path class="line" stroke="${s.color}" d="${s.values.map((v,i)=>`${i?'L':'M'}${((offset+i)/(len-1)*w).toFixed(1)},${(h-Math.min(v,max)/max*h).toFixed(1)}`).join(' ')}"/>`}).join('')}</svg>`;
-}
 function renderMetrics(data){
-  const familyById=id=>data?.families?.find(f=>f.id===id);
-  const tiles=[];
-  const pctTile=(id,label)=>{const family=familyById(id);if(!family)return;const key=id==='gpu'?'usage':id==='ram'?'usedPercent':'total';
-    tiles.push(`<div class="mtile"><div class="mlabel">${label}</div><div class="mvalue">${family.now[key]==null?'—':I.pct(Math.round(family.now[key]))}</div>${miniChart(family,[{key,color:CHART_A}],true)}</div>`)};
-  pctTile('cpu','cpu');pctTile('gpu','gpu');pctTile('ram',t('menu.mem'));
-  const network=familyById('network');
-  if(network)tiles.push(`<div class="mtile"><div class="mlabel">${t('menu.network')} ↓↑</div><div class="mvalue">${fmtBytes(network.now.rxBytesPerSec)}</div>${miniChart(network,[{key:'rxBytesPerSec',color:CHART_A},{key:'txBytesPerSec',color:CHART_B}],false)}</div>`);
-  const sensors=familyById('sensors');
-  if(sensors?.now.tempC!=null)tiles.push(`<div class="mtile"><div class="mlabel">${t('menu.temp')}</div><div class="mvalue">${Math.round(sensors.now.tempC)} °C</div>${miniChart(sensors,[{key:'tempC',color:CHART_A}],true)}</div>`);
-  const battery=familyById('battery')?.now;
-  if(battery){const parts=[];
-    if(battery.percent!=null)parts.push(I.pct(Math.round(battery.percent)));
-    if(battery.healthPercent!=null)parts.push(`${t('w.bat.health')} ${I.pct(Math.round(battery.healthPercent))}`);
-    if(battery.cycleCount!=null)parts.push(`${battery.cycleCount} ${t('w.bat.cycles')}`);
-    if(battery.powerWatts)parts.push(`${battery.powerWatts<0?'↓':'↑'} ${I.numMax(Math.abs(battery.powerWatts),1)} W`);
-    if(battery.temperatureC!=null)parts.push(`${Math.round(battery.temperatureC)} °C`);
-    if(parts.length)tiles.push(`<div class="mline"><span class="mlabel">${t('menu.battery')}</span><span>${parts.join(' · ')}</span></div>`)}
-  document.querySelector('#metrics').innerHTML=tiles.join('');
+  const now=id=>data?.families?.find(f=>f.id===id)?.now;
+  const cpu=now('cpu'),gpu=now('gpu'),ram=now('ram'),temp=now('sensors')?.tempC,net=now('network'),battery=now('battery');
+  const gauge=(v,label,text,color)=>fin(v)?ring(54,4,v,color,`<b>${text}</b><em>${label}</em>`,'r-sm'):'';
+  const pctText=v=>`${Math.round(v)}<small>%</small>`;
+  const rings=[gauge(cpu?.total,'CPU',pctText(cpu?.total),'var(--blue)'),gauge(gpu?.usage,'GPU',pctText(gpu?.usage),'var(--blue)'),
+    gauge(ram?.usedPercent,t('menu.mem'),pctText(ram?.usedPercent),'var(--blue)'),gauge(temp,t('menu.temp'),`${Math.round(temp)} °`,'var(--blue)')].filter(Boolean);
+  const lines=[];
+  if(net)lines.push(row(t('menu.network'),`↑ ${fmtBytes(net.txBytesPerSec)}&ensp;↓ ${fmtBytes(net.rxBytesPerSec)}`));
+  if(battery&&fin(battery.percent))lines.push(row(t('menu.battery'),[I.pct(Math.round(battery.percent)),battery.powerWatts?`${battery.powerWatts<0?'↓':'↑'} ${I.numMax(Math.abs(battery.powerWatts),1)} W`:''].filter(Boolean).join(' · ')));
+  const health=battery?[fin(battery.healthPercent)?I.pct(Math.round(battery.healthPercent)):'',battery.cycleCount?`${battery.cycleCount} ${t('w.bat.cycles')}`:'',fin(battery.temperatureC)?`${Math.round(battery.temperatureC)} °C`:''].filter(Boolean).join(' · '):'';
+  if(health)lines.push(row(t('w.bat.health'),health));
+  setHTML('#metrics',rings.length||lines.length?box((rings.length?`<div class="p-rings tight" style="padding:3px 0 5px">${rings.join('')}</div>`:'')+lines.join('')):'');
+  syncHeight();
 }
 // Tick incrémental : même mécanique que dashboard.html — le natif n'envoie les séries qu'à
 // l'ouverture, ensuite `now` seul et la série glisse ici (plafond 300, comme l'anneau natif).
@@ -535,7 +458,9 @@ function mergeMetricsDelta(state,payload){
 }
 I.onChange(()=>{I.apply();if(lastData)renderMenu(lastData);if(lastMetrics)renderMetrics(lastMetrics)});
 I.apply();
-window.StatusMenu={sleep(data){if(!lastData)return;lastData={...lastData,tools:{...lastData.tools,sleep:data}};setHTML('#sleepStrip',sleepStrip(lastData.tools))},update(data){lastData=data;renderMenu(data)},patch(part){if(!lastData)return;lastData={...lastData,...part};renderMenu(lastData)},updateMetrics(data){const m=mergeMetricsDelta(lastMetrics,data);if(m){lastMetrics=m;renderMetrics(m)}}};
+window.StatusMenu={sleep(data){if(!lastData)return;lastData={...lastData,tools:{...lastData.tools,sleep:data}};renderMenu(lastData)},update(data){lastData={history:lastData?.history,costs:lastData?.costs,...data};renderMenu(lastData)},patch(part){if(!lastData)return;lastData={...lastData,...part};renderMenu(lastData)},updateMetrics(data){const m=mergeMetricsDelta(lastMetrics,data);if(m){lastMetrics=m;renderMetrics(m)}}};
+// La largeur suit le niveau de détail : la hauteur est remesurée quand le natif l'a appliquée.
+window.addEventListener?.('resize',syncHeight);
 // Keep the "dans X min" countdowns honest between polls.
 setInterval(()=>{if(lastData)renderMenu(lastData)},30000);
 </script>

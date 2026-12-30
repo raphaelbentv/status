@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="quota-view.css">
 <link rel="stylesheet" href="themes/blueprint.css">
 <link rel="stylesheet" href="themes/phosphore.css">
-<script src="i18n.js"></script>
-<script src="quota-core.js"></script>
+<link rel="stylesheet" href="themes/modern.css">
 <link rel="stylesheet" href="themes/moderne.css">
 <link rel="stylesheet" href="themes/dark.css">
 <link rel="stylesheet" href="themes/neon.css">
@@ -17,394 +18,24 @@
 <link rel="stylesheet" href="themes/widget.css">
 <link rel="stylesheet" href="themes/synthwave.css">
 <link rel="stylesheet" href="themes/circuit.css">
-<style>
-  /* Le thème actif vient de themes.css ([data-theme] sur <html>, poussé par render()).
-     --chart-a/--chart-b restent les marques de graphique du Moniteur, définies par thème. */
-  *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 var(--font)}button,select{font:inherit;color:inherit}
-  .shell{height:100%;display:grid;grid-template-columns:210px 1fr;padding-top:28px;background:var(--bg);
-    background-image:var(--bg-image,linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px));
-    background-size:var(--bg-size,22px 22px,22px 22px)}
-  .sidebar{display:flex;flex-direction:column;background:var(--sidebar);border-right:1px solid var(--hair-strong);padding:20px 14px 16px}
-  .product{font-size:14px;font-weight:700;letter-spacing:.06em;margin:6px 12px 24px;color:var(--blue);text-transform:uppercase}
-  .nav button,.sidebar-bottom button{position:relative;width:100%;border:1px solid transparent;background:transparent;border-radius:var(--radius);padding:9px 12px 9px 32px;text-align:left;color:var(--muted);cursor:pointer;margin-bottom:3px}
-  .nav button:hover,.sidebar-bottom button:hover{background:var(--soft);border-color:var(--hair);color:var(--text)}
-  .nav button::before{position:absolute;left:13px;top:50%;transform:translateY(-50%);opacity:.6;font-size:12px;line-height:1}
-  .nav button[data-view="overview"]::before{content:"01"}.nav button[data-view="monitor"]::before{content:"02"}.nav button[data-view="displays"]::before{content:"03"}.nav button[data-view="settings"]::before{content:"04"}
-  .nav button.active{background:var(--soft-hover);border-color:var(--hair-strong);color:var(--blue);font-weight:700}
-  .nav button.active::before{opacity:1;color:var(--blue)}
-  .sidebar-spacer{flex:1}.sidebar-bottom{border-top:1px solid var(--hair);padding-top:10px}
-  .connection-state{display:flex;align-items:center;gap:8px;padding:7px 12px;color:var(--muted);font-size:12px}
-  .connection-state i{width:6px;height:6px;background:#3A424D}.connection-state i.live{background:var(--green)}.connection-state i.warn{background:var(--amber)}
-  main{overflow:auto;padding:0 34px 40px}.view{display:none}.view.active{display:block}@keyframes enter{from{opacity:0}to{opacity:1}}
-  .toolbar{height:78px;border-bottom:1px solid var(--hair-strong);display:flex;align-items:center;gap:12px}
-  .toolbar h1{font-size:13px;letter-spacing:.1em;margin:0;font-weight:700;text-transform:uppercase;color:var(--blue)}
-  .toolbar-meta{margin-left:auto;color:var(--muted);font-size:12px}
-  .button{border:1px solid var(--hair-strong);border-radius:var(--radius);background:var(--soft);padding:7px 10px;cursor:pointer;color:var(--blue)}
-  .button:hover{background:var(--soft-hover)}.button[disabled]{opacity:.52;cursor:default}
-  /* Cartouche de plan : le chiffre clé encadré, comme une cote sur un dessin technique. */
-  /* align-items:start — OpenAI n'a qu'une fenêtre contre trois à Claude ; sans cela son bloc
-     s'étirerait à vide sur toute la hauteur de la rangée. */
-  .provider-blocks{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px;align-items:start}
-  .provider-block{border:1px solid var(--hair);border-radius:var(--radius);background:var(--panel-bg);padding:20px;position:relative;clip-path:var(--clip,none)}
-  .provider-block:before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:2px;background:var(--provider)}
-  .provider-block-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
-  .provider{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;color:var(--provider);text-transform:lowercase;letter-spacing:.04em}
-  .provider-dot{width:6px;height:6px;background:var(--provider)}
-  .status-label{font-size:12px;color:var(--muted);white-space:nowrap}
-  .status-label i{display:inline-block;width:5px;height:5px;background:var(--provider);margin-right:7px}
-  .freshness{font-size:12px;color:var(--muted);margin:-8px 0 12px}.freshness.stale{color:var(--amber)}
-  .section-head{display:flex;align-items:flex-start;gap:20px;margin:26px 0 20px}
-  .section-head h2{font-size:12px;letter-spacing:.1em;margin:0 0 5px;font-weight:700;text-transform:uppercase;color:var(--text)}
-  .section-head p{margin:0;color:var(--muted);font-size:12px}
-  .connections{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  .connection-panel{border:1px solid var(--hair);border-radius:var(--radius);background:var(--panel-bg);padding:22px;min-height:300px;position:relative;clip-path:var(--clip,none)}
-  .connection-panel:before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:2px;background:var(--blue)}
-  .connection-panel:nth-child(2):before{background:var(--purple)}
-  .connection-panel h3{font-size:12px;margin:0 0 4px;font-weight:700;color:var(--blue);text-transform:lowercase;letter-spacing:.04em}
-  .connection-panel:nth-child(2) h3{color:var(--purple)}
-  .connection-panel>p{color:var(--muted);margin:0 0 20px;font-size:12px}
-  .quota-block{border-top:1px solid var(--hair);padding-top:18px}
-  /* Un compte dans la vue Volumes : séparé du suivant, mais sans le poids d'une carte imbriquée. */
-  .account-block+.account-block{border-top:1px solid var(--hair);margin-top:16px;padding-top:16px}
-  .account-block-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
-  .account-block-head strong{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  /* Le numéro nomme, l'identité situe : « Claude 1 » suivi de l'organisation, en retrait. */
-  .account-block-head strong,.account-copy strong{white-space:normal;overflow-wrap:anywhere}
-  .account-identity{color:var(--muted);font-weight:400;margin-left:7px}
-  .provider-manage{margin-left:8px;border:1px solid var(--hair-strong);border-radius:var(--radius);background:var(--soft);padding:2px 7px;cursor:pointer;font-size:12px;color:var(--muted)}
-  .provider-manage:hover{background:var(--soft-hover);color:var(--text)}
-  .account-add{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)}
-  .account-add small{color:var(--muted);font-size:12px}
-  .account-row{display:flex;gap:10px;align-items:center;margin-bottom:15px}
-  .account-copy{min-width:0;flex:1}.account-copy strong,.account-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .account-copy small{color:var(--muted);font-size:12px;margin-top:3px}
-  .account-actions{display:flex;gap:6px}
-  .account-action{border:1px solid var(--hair-strong);border-radius:var(--radius);background:var(--soft);padding:6px 9px;cursor:pointer;font-size:12px;color:var(--text)}
-  .account-action:hover{background:var(--soft-hover)}
-  .account-action.primary{background:var(--provider);border-color:var(--provider);color:#0B0F14;font-weight:700}
-  .account-action[disabled]{opacity:.5}
-  .quota-grid{display:grid;gap:9px}
-  .quota-card{padding:11px 12px;border:1px solid var(--hair);border-radius:var(--radius);background:var(--soft)}
-  .quota-top{display:flex;justify-content:space-between;gap:12px}
-  .quota-top span{font-weight:700;font-size:12px;color:var(--text)}
-  .quota-top strong{font-variant-numeric:tabular-nums;color:var(--provider);text-shadow:var(--value-glow,none)}
-  /* Trame par défaut : la mesure dit « mesure », pas « barre de progression » — hachure par
-     défaut (blueprint/phosphore), qu'un thème peut remplacer par un aplat ou un dégradé
-     (voir themes.css). --provider est réellement hérité ici, contrairement à un alias
-     --rail-fill qui figerait var(--provider) invalide à son propre niveau de déclaration. */
-  .quota-track{height:14px;background:rgba(255,255,255,.03);border:1px solid var(--hair);margin:8px 0 6px;overflow:hidden}
-  .quota-track i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--provider) 0 2px,color-mix(in srgb,var(--provider) 45%,transparent) 2px 4px);box-shadow:var(--edge-glow,none);transition:width .3s ease}
-  .quota-card small,.quota-empty{color:var(--muted);font-size:12px;line-height:1.45}
-  .quota-empty{padding:13px;border:1px dashed var(--hair-strong);border-radius:var(--radius)}
-  .quota-error,.quota-stale{font-size:12px;margin-top:10px}.quota-error{color:var(--danger)}.quota-stale{color:var(--amber)}
-  .quota-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:2px}.quota-foot small{flex:1;min-width:0}
-  .quota-card .exhaust{color:var(--amber)}
-  .manual-reset{margin-top:7px;font-size:11px;line-height:1.35;color:var(--muted)}
-  .manual-reset.available{color:var(--green);font-weight:700}
-  .spark{width:132px;height:26px;flex:none;overflow:visible}.spark .area{fill:color-mix(in srgb,var(--c) 12%,transparent);stroke:none}.spark .line{fill:none;stroke:var(--c);stroke-width:1;vector-effect:non-scaling-stroke}.spark .tip{fill:var(--c)}
-  .toolbar-warn{font-size:12px;color:var(--amber);white-space:nowrap}
-  .settings{display:flex;flex-direction:column;gap:1px;background:var(--hair);border:1px solid var(--hair);border-radius:var(--radius);overflow:hidden}
-  .setting{display:flex;align-items:center;gap:20px;padding:16px 18px;background:var(--panel-bg-strong);flex-wrap:wrap}
-  .setting-copy{flex:1;min-width:0}.setting-copy strong{display:block;font-size:12px;margin-bottom:3px}.setting-copy small{color:var(--muted);font-size:12px;line-height:1.45;display:block}
-  .setting-state{font-size:12px;color:var(--muted);white-space:nowrap}.setting-state.ok{color:var(--green)}
-  .button.on{border-color:var(--green);color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}
-  .segmented{display:flex;border:1px solid var(--hair-strong);border-radius:var(--radius);overflow:hidden;flex:none}
-  /* Chips de widgets : plusieurs boutons indépendants qui passent à la ligne (contrairement au
-     segmented, un choix unique). Chacun encadré, activable séparément. */
-  .seg-wrap{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:220px;justify-content:flex-end}
-  .seg-wrap .seg{border:1px solid var(--hair-strong);border-radius:var(--radius);padding:6px 10px}
-  /* Configuration des widgets : une rangée par widget (toggle nom, forme, couleurs). */
-  .widget-config{display:flex;flex-direction:column;gap:8px}
-  .wc-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  /* Le nom EST l'interrupteur. Sans marque d'état, rien ne le disait : la pastille (pleine =
-     affichée dans la barre, creuse = masquée) rend le clic évident sans ajouter de contrôle. */
-  .wc-toggle{border:1px solid var(--hair-strong);border-radius:var(--radius);padding:6px 12px;min-width:112px;text-align:left;flex:none;display:inline-flex;align-items:center;gap:7px}
-  .wc-dot{width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;flex:none}
-  .wc-toggle.on .wc-dot{background:currentColor}
-  /* Jusqu'à 11 formes par widget : la rangée passe à la ligne au lieu d'être rognée, chaque bouton
-     garde son propre cadre (les séparateurs d'un segmenté n'ont de sens que sur une seule ligne). */
-  html .segmented.wc-shapes{flex:0 1 auto;flex-wrap:wrap;max-width:100%;gap:4px;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;padding:0}
-  .wc-shapes .seg{font-size:12px;padding:5px 8px;border:1px solid var(--hair-strong);border-radius:var(--radius)}
-  .wc-shapes .seg+.seg{border-left:1px solid var(--hair-strong)}
-  .wc-move{display:flex;gap:0;border:1px solid var(--hair-strong);flex:none}
-  .wc-move .seg{padding:5px 8px;font-size:12px;line-height:1}
-  .wc-move .seg[disabled]{opacity:.28;cursor:default}
-  /* 24 couleurs + auto + personnalisée : grille de 13 colonnes sur deux rangées (le bouton « Auto » des
-     éléments occupe la colonne de gauche, sur les deux rangées). */
-  .wc-colors{display:grid;grid-template-columns:repeat(13,15px);gap:6px 5px;margin-left:auto;flex:none;align-items:center}
-  .wc-swatch{width:15px;height:15px;border-radius:50%;border:1px solid var(--hair-strong);cursor:pointer;padding:0;display:inline-block;flex:none}
-  .wc-swatch.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--blue)}
-  /* Pastille personnalisée : un <input type="color"> invisible posé sur un disque arc-en-ciel (ou sur la
-     couleur choisie une fois posée). */
-  .wc-swatch.custom{position:relative;overflow:hidden;background:conic-gradient(#FF615A,#FFE14D,#4CD173,#4CCCE6,#4C90FF,#E04FD8,#FF615A)}
-  .wc-swatch.custom input{position:absolute;left:-4px;top:-4px;width:23px;height:23px;margin:0;padding:0;border:0;opacity:0;cursor:pointer}
-  .wc-auto{font:inherit;font-size:11px;line-height:15px;padding:0 7px;border:1px solid var(--hair-strong);border-radius:var(--radius);background:transparent;color:var(--muted);cursor:pointer}
-  .wc-auto:hover{color:var(--text)}.wc-auto.on{color:var(--blue);border-color:var(--blue)}
-  /* « Couleurs du panneau » : un <details> par widget, une ligne par élément (libellé + pastilles). */
-  .wc-el{margin:-3px 0 3px 10px;padding-left:10px;border-left:2px solid var(--hair)}
-  .wc-el>summary{cursor:pointer;list-style:none;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
-  .wc-el>summary::-webkit-details-marker{display:none}
-  .wc-el>summary::before{content:"▸";font-size:11px;transition:transform .12s}
-  .wc-el[open]>summary::before{transform:rotate(90deg)}
-  .wc-el>summary:hover{color:var(--text)}
-  .wc-el-row{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--hair)}
-  .wc-el-row:first-of-type{margin-top:6px}
-  .wc-el-label{flex:0 0 150px;font-size:12px;color:var(--text);min-width:0}
-  .wc-el-row .wc-colors{margin-left:0;grid-template-columns:auto repeat(13,15px);column-gap:6px}
-  .wc-el-row .wc-auto{grid-row:span 2;align-self:center}
-  /* Sous-rangée : contenu du panneau d'info (sections activables). */
-  .wc-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-3px 0 3px 10px;padding-left:10px;border-left:2px solid var(--hair)}
-  .wc-sublabel{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);flex:none}
-  .wc-sub .seg{font-size:12px;padding:4px 8px}
-  .wc-sub .segmented{flex-wrap:wrap}
-  /* Taille et espacement des icônes : deux rangées titre + description à gauche, segments à droite. */
-  .layout-rows{display:flex;flex-direction:column;gap:14px}
-  .layout-row{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
-  .layout-row .setting-copy{flex:1 1 200px;min-width:0}
-  .layout-row .segmented{flex:0 1 auto}
-  .seg{border:0;background:transparent;color:var(--muted);padding:7px 11px;cursor:pointer;font:inherit;font-size:12px}
-  .seg+.seg{border-left:1px solid var(--hair-strong)}.seg:hover{background:var(--soft);color:var(--text)}
-  .seg.on{background:var(--soft-hover);color:var(--blue);font-weight:700}
-  .theme-swatch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex:1;min-width:220px}
-  .theme-swatch{display:flex;align-items:center;gap:7px;border:1px solid var(--hair);border-radius:var(--radius);background:var(--soft);padding:8px 10px;cursor:pointer;color:var(--text);font:inherit;font-size:12px;text-align:left}
-  .theme-swatch:hover{background:var(--soft-hover);border-color:var(--hair-strong)}
-  .theme-swatch.on{border-color:var(--hair-strong);background:var(--soft-hover);font-weight:700}
-  .theme-swatch .dot{width:7px;height:7px;border-radius:50%;flex:none}
-  @media(max-width:970px){.shell{grid-template-columns:178px 1fr}main{padding-left:22px;padding-right:22px}.provider-blocks,.connections{grid-template-columns:1fr}.spark{display:none}}
-  /* Moniteur — cartes métriques. Marques fines, grilles discrètes, le texte en encre, jamais
-     en couleur de série : la couleur n'appartient qu'aux tracés. */
-  .metric-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;margin-top:20px}
-  .metric-card{border:1px solid var(--hair);background:var(--soft);padding:14px 16px}
-  .metric-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:2px}
-  .metric-head h3{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
-  .metric-value{font-size:21px;font-weight:700;color:var(--text)}
-  .metric-value .unit{font-size:12px;color:var(--muted);font-weight:400;margin-left:2px}
-  .metric-readout{font-size:12px;color:var(--muted);min-height:14px;margin-bottom:6px}
-  .metric-chart{position:relative}
-  .metric-chart svg{display:block;width:100%;height:56px;cursor:crosshair}
-  .metric-chart .baseline{stroke:var(--hair-strong);stroke-width:1}
-  .metric-chart .line{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-  .metric-chart .area{opacity:.13}
-  .metric-legend{display:flex;gap:14px;margin-top:7px;font-size:12px;color:var(--muted)}
-  .metric-legend i{display:inline-block;width:9px;height:2px;vertical-align:middle;margin-right:5px}
-  .core-bars{display:flex;gap:2px;margin-top:9px;height:24px;align-items:flex-end}
-  .core-bars i{flex:1;background:var(--chart-a);min-height:1px}
-  /* Schéma des cœurs, groupés par type. Les barres sont à largeur fixe ici : sinon les 4 cœurs
-     Efficience s'étireraient autant que les 10 Performance et le rapport visuel mentirait. */
-  .core-schematic{display:flex;gap:18px;margin-top:9px;flex-wrap:wrap}
-  .core-group-label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:block;margin-bottom:3px}
-  .core-schematic .core-bars{margin-top:0}
-  .core-schematic .core-bars i{flex:none;width:7px}
-  .proc-head{display:grid;grid-template-columns:1fr 78px 56px 64px;gap:10px;padding-bottom:5px;font-size:12px;
-    text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-  .proc-head span:not(:first-child){text-align:right}
-  .proc-head .sorted{color:var(--blue);font-weight:700}
-  /* Rangée de tuiles-stats : les chiffres clés lisibles d'un coup d'œil, sans déplier. */
-  .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:1px;background:var(--hair);border:1px solid var(--hair);margin:11px 0 4px}
-  .stat-cell{background:var(--soft);padding:8px 10px}
-  .stat-cell b{display:block;font-size:15px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;line-height:1.15}
-  .stat-cell span{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-  .stat-cell.warn b{color:var(--amber)}
-  /* Veille : qui retient le Mac éveillé. Une ligne par app, le détail des assertions dessous. */
-  .sleep-card{display:flex;flex-direction:column;gap:10px}
-  .sleep-warn{border:1px solid var(--amber);padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:6px}
-  .sleep-warn b{color:var(--amber)}.sleep-warn p{margin:0;color:var(--muted);line-height:1.45}
-  .sleep-warn code{font:inherit;font-family:ui-monospace,Menlo,monospace;color:var(--text);background:var(--soft);border:1px solid var(--hair);padding:3px 7px;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;user-select:all}
-  .sleep-meta{font-size:12px;color:var(--muted)}
-  .sleep-rows{display:flex;flex-direction:column}
-  .sleep-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 0;border-top:1px solid var(--hair);font-size:12px}
-  .sleep-row:first-child{border-top:0}
-  .sleep-app{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .sleep-app small{font-weight:400;color:var(--muted);margin-left:6px}
-  .sleep-dur{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-  .sleep-item{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}
-  .sleep-item b{font-weight:400;color:var(--text)}
-  .sleep-noise-head{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-top:4px}
-  .sleep-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
-  .sleep-foot button{font:inherit;font-size:12px;color:var(--blue);background:none;border:1px solid var(--hair);border-radius:var(--radius);padding:4px 9px;cursor:pointer}
-  .metric-badge{font-size:12px;padding:2px 7px;border:1px solid var(--hair);color:var(--muted)}
-  .metric-badge.warn{color:var(--amber);border-color:var(--amber)}
-  .metric-badge.crit{color:var(--danger);border-color:var(--danger)}
-  .shortcut-table{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px 14px;max-width:430px}
-  .shortcut-row{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--muted)}
-  .shortcut-row kbd{font:inherit;font-size:12px;color:var(--text);background:var(--soft);border:1px solid var(--hair);border-radius:var(--radius);padding:2px 6px;min-width:46px;text-align:center;flex:none}
-  .cost{margin-top:7px;display:flex;flex-direction:column;gap:1px}
-  .cost-amount{font-size:12.5px;color:var(--green);font-weight:700;font-variant-numeric:tabular-nums}
-  .cost-lbl{color:var(--muted);font-weight:400;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-  /* Total accentué : un cartouche mis en avant, le chiffre en grand dans les deux devises. */
-  .cost-total{margin-top:16px;padding:13px 14px;border:1px solid var(--green);border-radius:var(--radius);
-    background:color-mix(in srgb,var(--green) 8%,transparent)}
-  .cost-total.scanning{border-color:var(--hair-strong);background:var(--soft);color:var(--muted);font-size:12px;padding:11px 14px}
-  .cost-total-label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px}
-  /* Le sélecteur de période se pose à droite de l'étiquette, sur la même ligne : il commente le
-     chiffre, il ne doit pas pousser le montant vers le bas. */
-  .cost-total-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-  .cost-period{margin-bottom:4px;flex:none}
-  .cost-total-amount{font-size:22px;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums;line-height:1;cursor:help}
-  .cost-export{margin-top:10px}
-  .cost-warn{color:var(--amber);font-size:12px;margin-top:6px}
-  .model-table{width:100%;margin-top:11px;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-  .model-table th{text-align:left;font-weight:400;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:0 0 4px;border-bottom:1px solid var(--hair)}
-  .model-table td{padding:3px 0;border-bottom:1px solid var(--hair)}
-  .model-table .num{text-align:right;font-variant-numeric:tabular-nums}
-  .model-table tbody tr:last-child td{border-bottom:none}
-  .model-table .unpriced td{color:var(--muted)}
-  .weekly{margin-top:30px}
-  .wk-svg{display:block;width:100%;height:150px;border:1px solid var(--hair);border-radius:var(--radius);background:var(--soft)}
-  .wk-legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:var(--muted)}
-  .wk-leg i{display:inline-block;width:11px;height:2px;vertical-align:middle;margin-right:6px}
-  .metric-empty{color:var(--muted);padding:26px 0;text-align:center;font-size:12px}
-  .metric-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:16px}
-  .metric-table th,.metric-table td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--hair)}
-  .metric-table th{color:var(--muted);font-weight:400;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
-  .metric-table th:first-child,.metric-table td:first-child{text-align:left}
-  .metric-table td:first-child{color:var(--muted)}
-  /* Vue 24 h : une bande par métrique, empilées pour comparer les moments d'un coup d'œil. */
-  .day-grid{display:flex;flex-direction:column;gap:14px;margin-top:16px}
-  .day-card{border:1px solid var(--hair);background:var(--panel-bg);padding:10px 12px}
-  .day-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
-  .day-head strong{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--text)}
-  .day-stats{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-  .day-stats b{color:var(--text);font-weight:700}
-  .day-chart{display:block;width:100%;height:56px}
-  .day-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
-  .view-toggle{margin-left:auto;display:flex;gap:0;border:1px solid var(--hair-strong)}
-  .view-toggle button{border:0;background:transparent;color:var(--muted);padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
-  .view-toggle button.on{background:var(--soft-hover);color:var(--blue);font-weight:700}
-  .metric-card.expandable{cursor:pointer}
-  .metric-card .chevron{margin-left:6px;opacity:.6}
-  .metric-card-wide{grid-column:1/-1}
-  .metric-detail{border-top:1px solid var(--hair);margin-top:10px;padding-top:10px}
-  .detail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
-  .detail-cell .metric-chart svg{height:30px}
-  .detail-label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
-  .detail-rows{display:flex;flex-direction:column;gap:5px;margin-top:4px}
-  .detail-row{display:flex;justify-content:space-between;align-items:baseline;font-size:12px}
-  .proc-rows{display:flex;flex-direction:column;margin-top:6px}
-  .proc-row{display:grid;grid-template-columns:1fr 78px 56px 64px;gap:10px;padding:5px 0;border-top:1px solid var(--hair);font-size:12px}
-  .proc-row:first-child{border-top:0}
-  .proc-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .proc-mem,.proc-energy{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
-  .proc-cpu{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
-  .proc-val.sorted{color:var(--blue);font-weight:700}
-  /* Écrans — luminosité. Cartes au même gabarit que le Moniteur, mais un curseur est une action,
-     pas une mesure : pas de graphique, pas de couleur de série. */
-  .display-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:20px}
-  .display-card{border:1px solid var(--hair);background:var(--soft);padding:16px 18px}
-  .display-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
-  .display-name{font-size:12.5px;font-weight:700;color:var(--text)}
-  .display-badge{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border:1px solid var(--hair-strong);border-radius:var(--radius);padding:2px 7px}
-  .display-badge.builtin{color:var(--blue);border-color:var(--blue)}
-  .brightness-row{display:flex;align-items:center;gap:12px}
-  /* Curseur natif restylé pour rester dans la trame de l'app plutôt que le rendu système par défaut. */
-  .brightness-slider{flex:1;-webkit-appearance:none;appearance:none;height:14px;background:rgba(255,255,255,.03);border:1px solid var(--hair);cursor:pointer}
-  .brightness-slider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:20px;background:var(--blue);border:1px solid var(--hair-strong);cursor:pointer;box-shadow:var(--edge-glow,none)}
-  .brightness-slider:disabled{opacity:.4;cursor:default}
-  .brightness-value{width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:var(--text);flex:none}
-  .display-unavailable{color:var(--muted);font-size:12px;margin-top:2px}
-
-  .sort-row{display:flex;gap:12px;align-items:center;margin:16px 0;flex-wrap:wrap}
-  .sort-row select{background:var(--panel-bg-strong);border:1px solid var(--hair-strong);border-radius:var(--radius);padding:8px 12px}
-  .notice{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border:1px solid var(--amber);border-radius:var(--radius);background:var(--panel-bg);margin:16px 0;font-size:12px}
-  .notice strong{display:block;color:var(--amber)}.notice p{margin:3px 0 0;color:var(--muted)}
-  .account-menu{position:relative;flex:none}.account-menu summary{list-style:none;border:1px solid var(--hair-strong);border-radius:var(--radius);padding:5px 12px;cursor:pointer;font-size:18px}
-  .account-menu summary::-webkit-details-marker{display:none}
-  .account-menu[open]{z-index:10}.account-menu-items{position:absolute;right:0;top:100%;width:190px;padding:7px;display:flex;flex-direction:column;gap:5px;background:var(--bg);border:1px solid var(--hair-strong);border-radius:var(--radius);box-shadow:0 10px 30px #0005}
-  .account-menu-items button{text-align:left;width:100%}.connections .quota-block{padding:16px 0}.connections .account-row{margin-bottom:0;align-items:center;gap:12px}
-  .connection-note{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
-  /* Réglages : sous-navigation verticale à gauche, une catégorie à la fois à droite. Les comptes
-     (ex-onglet Connexions) en sont la première catégorie. */
-  .settings-layout{display:grid;grid-template-columns:184px minmax(0,1fr);gap:32px;margin-top:26px;align-items:start}
-  .settings-nav{position:sticky;top:20px;display:flex;flex-direction:column;gap:2px}
-  .settings-nav button{position:relative;text-align:left;border:0;background:transparent;color:var(--muted);padding:9px 12px 9px 14px;border-radius:var(--radius);cursor:pointer;font:inherit;font-size:13px}
-  .settings-nav button:hover{background:var(--soft);color:var(--text)}
-  .settings-nav button.on{background:var(--soft-hover);color:var(--text);font-weight:700}
-  .settings-nav button.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--blue)}
-  .settings-pane{min-width:0}
-  .settings-pane-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:18px}
-  .settings-pane-head>div{flex:1;min-width:0}
-  .settings-pane-head h2{font-size:16px;margin:0 0 6px;font-weight:700;color:var(--text);letter-spacing:.01em}
-  .settings-pane-head p{margin:0;color:var(--muted);font-size:12px;line-height:1.5;max-width:68ch}
-  .settings-pane .settings{gap:12px;background:transparent;border:0;border-radius:0;overflow:visible}
-  .settings-pane .setting{border:1px solid var(--hair);border-radius:var(--radius);padding:18px 20px;gap:24px}
-  .settings-pane .setting[style*="display:block"]>*+*{margin-top:14px}
-  .settings-pane .setting-copy{min-width:0}
-  .settings-pane .setting-copy strong{font-size:13px;margin-bottom:5px}
-  .settings-pane .setting-copy small{max-width:72ch}
-  .settings-pane .setting>.button,.settings-pane .setting>.segmented,.settings-pane .setting>.setting-state{flex:none;margin-left:auto}
-  .settings-pane .setting>.segmented{flex:0 1 auto}
-  .settings-pane .setting>.button{min-width:96px;text-align:center}
-  .settings-pane .connections{grid-template-columns:1fr;gap:12px}
-  .settings-pane .connection-panel{min-height:0;padding:20px}
-  @media(max-width:970px){.settings-layout{grid-template-columns:1fr;gap:16px}.settings-nav{position:static;flex-direction:row;flex-wrap:wrap}.settings-nav button.on::before{left:12px;right:12px;top:auto;bottom:2px;width:auto;height:2px}.settings-pane .setting{flex-wrap:wrap}}
-  .settings .setting{gap:20px;flex-wrap:wrap}.settings .setting-copy{min-width:240px}.segmented{flex-wrap:wrap}
-  .storage-summary{font-size:14px;line-height:1.7;margin:8px 0}.storage-summary strong{color:var(--text)}
-  button:focus-visible,summary:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-  @media(max-width:970px){.account-actions{flex-wrap:wrap}.notice{align-items:flex-start;flex-wrap:wrap}}
-.shell{--muted:color-mix(in srgb,var(--text) 75%,var(--bg))}
-  /* Moniteur : bandeau de signes vitaux, puis cartes regroupées par thème. */
-  .vitals{display:flex;gap:1px;background:var(--hair);border:1px solid var(--hair);border-radius:var(--radius);overflow:hidden;margin-top:22px}
-  .vital{flex:1 1 0;display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;border:0;background:var(--panel-bg-strong);color:var(--text);padding:11px 13px 9px;cursor:pointer;font:inherit;min-width:0}
-  .vital:hover{background:var(--soft-hover)}
-  .vital-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-  .vital-value{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  .vital-value small{font-size:11px;font-weight:400;color:var(--muted);margin-left:3px}
-  .vital svg{width:100%;height:22px;display:block;margin-top:2px}
-  .vital svg path{fill:none;stroke:var(--chart-a);stroke-width:1.5;vector-effect:non-scaling-stroke}
-  .vital.warn .vital-value{color:var(--amber)}.vital.warn svg path{stroke:var(--amber)}
-  .vital.crit .vital-value{color:var(--danger)}.vital.crit svg path{stroke:var(--danger)}
-  .vital.boost .vital-value{color:var(--blue)}
-  .monitor-section{margin-top:26px}
-  .monitor-section>h2{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:0 0 10px}
-  .monitor-section .metric-grid{margin-top:0;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
-  .monitor-section .metric-card{border-radius:var(--radius);background:var(--panel-bg);padding:16px 18px}
-  .monitor-section .metric-chart svg{height:72px}
-  .metric-chart .gridline{stroke:var(--hair);stroke-width:1;stroke-dasharray:3 4;vector-effect:non-scaling-stroke}
-  .metric-card-wide .core-schematic{margin-top:12px}
-  .fan-panel{margin-top:12px;padding-top:10px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:9px}
-  .fan-meter{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:12px}
-  .fan-meter span{color:var(--muted)}.fan-meter b{font-variant-numeric:tabular-nums}
-  .fan-meter .quota-track{grid-column:1/-1;margin:0;height:6px}
-  .fan-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
-  .fan-actions strong{flex:1;font-size:12px;color:var(--blue)}
-  .fan-actions .seg{padding:5px 8px;font-size:12px}
-  .switch-hint{font-size:12px;font-weight:700;color:var(--green);margin:4px 0 10px}
-  .billing-line{font-size:12px;color:var(--muted);margin:4px 0 10px}.billing-line.soon{color:var(--amber)}
-  .reset-expiries{margin:4px 0 0;padding-left:16px;font-weight:400}.reset-expiries li{margin-top:2px}.reset-expiries li.soon{color:var(--amber)}
-  .reset-later{color:var(--muted)}
-  /* Réglages · Barre des menus : aperçu fidèle, une ligne par fournisseur, styles en pictogrammes. */
-  .bar-preview{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--hair);border-radius:var(--radius);background:var(--soft)}
-  .bar-item{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);white-space:nowrap}.bar-item b{color:var(--text);font-variant-numeric:tabular-nums}
-  .bar-sep{width:1px;align-self:stretch;background:var(--hair-strong)}.bar-chip{font-size:12px;padding:3px 9px;border:1px solid var(--hair-strong);border-radius:99px;color:var(--text);white-space:nowrap}
-  .quota-icon-rows{display:flex;flex-direction:column;gap:14px}.quota-icon-row{padding-top:12px;border-top:1px solid var(--hair)}.quota-icon-row:first-child{border-top:0;padding-top:0}
-  .quota-icon-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.quota-icon-head .dot{width:8px;height:8px;border-radius:50%;background:var(--provider);flex:none}.quota-icon-head strong{min-width:56px}
-  .field-select{background:var(--panel-bg-strong);border:1px solid var(--hair-strong);border-radius:var(--radius);padding:6px 10px;max-width:260px;min-width:0}.field-note{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
-  .icon-style-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-  .icon-style{display:grid;place-items:center;width:40px;height:34px;padding:0;border:1px solid var(--hair);border-radius:var(--radius);background:var(--soft);cursor:pointer}
-  .icon-style:hover{background:var(--soft-hover)}.icon-style.on{border-color:var(--hair-strong);background:var(--soft-hover);box-shadow:0 0 0 1px var(--blue)}
-  .quota-icon-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-  /* Comptes API (Admin API Anthropic / OpenAI) : crédit estimé, budget, dépense. */
-  .connection-panel.api-anthropic:before{background:var(--purple)}.connection-panel.api-anthropic h3{color:var(--purple)}
-  .api-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
-  .api-figures div{min-width:0}.api-figures small{display:block;color:var(--muted);font-size:12px}
-  .api-figures strong{display:block;margin-top:2px;font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .api-figures strong.warning{color:var(--amber)}.api-figures strong.critical{color:var(--danger)}
-  .api-rail{height:6px;margin-top:10px;border-radius:3px;background:var(--soft);overflow:hidden}
-  .api-rail i{display:block;height:100%;background:var(--provider)}
-  .api-rail.warning i{background:var(--amber)}.api-rail.critical i{background:var(--danger)}
-  .api-foot{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border:1px solid var(--hair);border-radius:var(--radius);background:var(--panel-bg);padding:14px 20px}
-  .api-foot p{margin:0;color:var(--muted);font-size:12px;line-height:1.5;flex:1 1 280px}
-</style>
+<script src="i18n.js"></script>
+<script src="quota-core.js"></script>
+<script src="quota-view.js"></script>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div class="product">Status</div>
     <nav class="nav">
-      <button class="active" data-view="overview">Status</button>
-      <button data-view="monitor" data-i18n="nav.monitor"></button>
-      <button data-view="displays" data-i18n="nav.displays"></button>
-      <button data-view="settings" data-i18n="set.title"></button>
+      <button class="active" data-view="overview"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="M10 3.2A6.8 6.8 0 0 1 16.8 10" stroke-width="3"/></svg><span data-i18n="sg.quotas"></span></button>
+      <button data-view="monitor"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 10.5h3l2-5.5 4 10 2-4.5h4"/></svg><span data-i18n="nav.monitor"></span></button>
+      <span class="nav-cap" data-i18n="nav.control"></span>
+      <button data-view="displays"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="15" height="10" rx="1.8"/><path d="M7.5 17h5M10 14v3"/></svg><span data-i18n="nav.displays"></span></button>
+      <button data-view="tools"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 3.4a4.2 4.2 0 0 0-4.9 5.5l-4.9 4.9a1.7 1.7 0 0 0 2.4 2.4l4.9-4.9a4.2 4.2 0 0 0 5.5-4.9l-2.5 2.5-2.5-.6-.6-2.5z"/></svg><span data-i18n="nav.tools"></span></button>
+      <span class="nav-cap" data-i18n="set.title"></span>
+      <button data-view="general"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7M14.5 6H17M3 14h2.5M10 14h7"/><circle cx="12.2" cy="6" r="2.2"/><circle cx="7.7" cy="14" r="2.2"/></svg><span data-i18n="sg.general"></span></button>
+      <button data-view="accounts"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 16.5c.6-3 3.1-4.7 6.2-4.7s5.6 1.7 6.2 4.7"/></svg><span data-i18n="sg.accounts"></span></button>
+      <button data-view="menubar"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2.2"/><path d="M2.5 7.8h15M11.5 5.9h.1M14.2 5.9h.1"/></svg><span data-i18n="sg.menubar"></span></button>
+      <button data-view="alerts"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 13.5V9a4.8 4.8 0 0 1 9.6 0v4.5l1.2 1.3H4zM8.5 17h3"/></svg><span data-i18n="sg.alerts"></span></button>
     </nav>
     <div class="sidebar-spacer"></div>
     <div class="sidebar-bottom">
@@ -415,7 +46,11 @@
     <section class="view active" id="overview"></section>
     <section class="view" id="monitor"></section>
     <section class="view" id="displays"></section>
-    <section class="view" id="settings"></section>
+    <section class="view" id="tools"></section>
+    <section class="view" id="general"></section>
+    <section class="view" id="accounts"></section>
+    <section class="view" id="menubar"></section>
+    <section class="view" id="alerts"></section>
   </main>
 </div>
 <script>
@@ -423,6 +58,7 @@ const send=(action,extra={})=>window.webkit?.messageHandlers?.native?.postMessag
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=StatusI18n;
 const providerColor=id=>id==='openai'?'var(--blue)':'var(--purple)';
+const {windowsFor,historyKey,manualResetLine,fableResetBlock,resetExpiries,billingParts,billingLine,quotaSparkline,fmtTokens,tariffTitle,modelBreakdown,weeklySeriesFor,weeklyChart,costRows,costTable}=StatusQuotaView;
 // « À sec vers jeu. 14 h » : seulement si le rythme actuel épuise la fenêtre avant son renouvellement.
 const exhaustLine=w=>{const at=StatusQuota.exhaustAt(w);return at?`<br><b class="exhaust">${esc(t('q.exhaust',{at:I.date(Math.round(at/3600)*3600000,{weekday:'short',hour:'numeric'})}))}</b>`:''};
 const resetFull=timestamp=>timestamp?I.date(timestamp*1000,{weekday:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -442,29 +78,24 @@ const {isWeekly,isScopedWeekly,isCodexSpark,used,usableWindows,availability,week
 // Niveau d'une fenêtre d'après ce qu'il RESTE (≤ 20 % : crit, ≤ 45 % : warn) : exposé en data-level
 // pour que les thèmes colorent l'alerte d'après la vraie valeur. Les thèmes historiques l'ignorent.
 const levelOf=value=>value===null?'':100-value<=20?'crit':100-value<=45?'warn':'ok';
-// Les sous-quotas par modèle (Fable) et Spark ne sont pas affichés : seul le volume général compte.
-const windowsFor=(providerId,account)=>{const windows=(account?.windows||[]).filter(w=>!isScopedWeekly(w)&&!/fable/i.test(`${w.windowId||''} ${w.label||''}`));return providerId==='openai'?windows.filter(w=>isWeekly(w)&&!isCodexSpark(w)):windows};
 const PROVIDERS=[{id:'openai',name:'OpenAI'},{id:'claude',name:'Claude'}];
 // data.accounts est une liste de payloads, un par compte, déjà dans l'ordre d'affichage.
 const accountsOf=(data,providerId)=>(data?.accounts||[]).filter(a=>a.provider===providerId);
-const accountById=(data,id)=>(data?.accounts||[]).find(a=>a.accountId===id);
-// Clé d'historique d'une fenêtre : elle porte l'identifiant du compte, jamais son nom — renommer
-// un compte ne doit pas décrocher ses courbes.
-const historyKey=(account,w)=>`${account.provider}:${account.accountId}:${w.windowId||w.label}`;
 // Gardez ces couleurs synchronisées avec Resources/themes.css : le JS ne peut pas lire les
 // jetons d'un thème non actif, donc l'aperçu de chaque pastille est dupliqué ici à la main.
 const THEMES=[
-  {id:'blueprint',label:'Blueprint',blue:'#66CCFF',purple:'#B7A6FF'},
-  {id:'phosphore',label:'Phosphore',blue:'#59FFB0',purple:'#BFF562'},
-  {id:'synthwave',label:'Synthwave',blue:'#3FE6FF',purple:'#FF72D6'},
-  {id:'circuit',label:'Circuit',blue:'#4FE3B4',purple:'#EE9A62'},
-  {id:'holograme',label:'Holograme',blue:'#74D7FF',purple:'#C6A0FF'},
-  {id:'ion',label:'Ion',blue:'#3DA5FF',purple:'#C4E8FF'},
-  {id:'moderne',label:'Moderne',blue:'#111111',purple:'#C2410C'},
-  {id:'dark',label:'Dark',blue:'#F5F5F5',purple:'#FF4A3D'},
-  {id:'neon',label:'Néon',blue:'#3DA9FF',purple:'#FF3DA5'},
-  {id:'bento',label:'Bento',blue:'#1A1816',purple:'#2F4BFF'},
-  {id:'widget',label:'Widget',blue:'#0F8A63',purple:'#C65A2E'}
+  {id:'modern',label:'Modern',bg:'#1f1f21',blue:'#3B7CF7',purple:'#F0913A'},
+  {id:'blueprint',label:'Blueprint',bg:'#08142b',blue:'#66CCFF',purple:'#B7A6FF'},
+  {id:'phosphore',label:'Phosphore',bg:'#040a06',blue:'#59FFB0',purple:'#BFF562'},
+  {id:'synthwave',label:'Synthwave',bg:'#0b0520',blue:'#3FE6FF',purple:'#FF72D6'},
+  {id:'circuit',label:'Circuit',bg:'#041211',blue:'#4FE3B4',purple:'#EE9A62'},
+  {id:'holograme',label:'Holograme',bg:'#070a1b',blue:'#74D7FF',purple:'#C6A0FF'},
+  {id:'ion',label:'Ion',bg:'#03060d',blue:'#3DA5FF',purple:'#C4E8FF'},
+  {id:'moderne',label:'Moderne clair',bg:'#ffffff',blue:'#111111',purple:'#C2410C'},
+  {id:'dark',label:'Dark',bg:'#000',blue:'#F5F5F5',purple:'#FF4A3D'},
+  {id:'neon',label:'Néon',bg:'#06030d',blue:'#3DA9FF',purple:'#FF3DA5'},
+  {id:'bento',label:'Bento',bg:'#EBE9E2',blue:'#1A1816',purple:'#2F4BFF'},
+  {id:'widget',label:'Widget',bg:'#e6e4fa',blue:'#0F8A63',purple:'#C65A2E'}
 ];
 // Widgets système de la barre des menus (mêmes ids que TMMenuBarWidgetIDs côté natif).
 const WIDGETS=[['cpu'],['memory'],['gpu'],['network'],['temperature'],['battery'],['disk'],['claudeWeek'],['codexWeek'],['anthropicApi'],['openaiApi']];
@@ -474,24 +105,24 @@ const WIDGETS=[['cpu'],['memory'],['gpu'],['network'],['temperature'],['battery'
 const WIDGET_SHAPES={
   // Les formes historiques restent en tête, dans leur ordre (la 1re est le défaut : aucun changement
   // pour les réglages existants) ; les familles Anneaux (ringValue, segments, dial, dualArc, hub) et
-  // Console (chip, chipBar) s'ajoutent derrière. Un id que le moteur ne sait pas dessiner pour un
+  // Console (chip, chipBar) s'ajoutent derrière, puis les cinq familles assorties. Un id que le moteur ne sait pas dessiner pour un
   // widget retombe sur sa forme naturelle (TMWidgetResolvedShape).
-  cpu:['bars','graph','ring','pie','bar','text','ringValue','segments','dial','chip'],
-  gpu:['bars','graph','ring','pie','bar','text','ringValue','segments','dial','chip'],
-  memory:['pie','ring','bars','graph','bar','text','ringValue','segments','hub','chip','chipBar'],
-  disk:['pie','ring','bars','graph','bar','text','ringValue','segments','hub','chip','chipBar'],
-  network:['twoLine','text','dualArc','chip'],
-  temperature:['twoLine','ring','bar','text','dial','ringValue','chip'],
-  battery:['battery','ring','bar','twoLine','text','ringValue','chipBar','chip'],
+  cpu:['bars','graph','ring','pie','bar','text','ringValue','segments','dial','chip','glyph','stack','tube','capsule','column'],
+  gpu:['bars','graph','ring','pie','bar','text','ringValue','segments','dial','chip','glyph','stack','tube','capsule','column'],
+  memory:['pie','ring','bars','graph','bar','text','ringValue','segments','hub','chip','chipBar','glyph','stack','tube','capsule','column'],
+  disk:['pie','ring','bars','graph','bar','text','ringValue','segments','hub','chip','chipBar','glyph','stack','tube','capsule','column'],
+  network:['twoLine','text','dualArc','chip','glyph','stack','tube','capsule','column'],
+  temperature:['twoLine','ring','bar','text','dial','ringValue','chip','glyph','stack','tube','capsule','column'],
+  battery:['battery','ring','bar','twoLine','text','ringValue','chipBar','chip','glyph','stack','tube','capsule','column'],
   // Consommations hebdomadaires : mêmes formes que les taux de remplissage — les deux IA peuvent
   // être affichées côte à côte, chacune avec sa forme et sa couleur.
-  claudeWeek:['pie','ring','bars','graph','bar','text','ringValue','segments','dial'],
-  codexWeek:['pie','ring','bars','graph','bar','text','ringValue','segments','dial'],
+  claudeWeek:['pie','ring','bars','graph','bar','text','ringValue','segments','dial','glyph','stack','tube','capsule','column'],
+  codexWeek:['pie','ring','bars','graph','bar','text','ringValue','segments','dial','glyph','stack','tube','capsule','column'],
   // Crédit API : une part restante, sans historique à tracer (pas de chiffre seul : le texte est en dollars).
-  anthropicApi:['ring','pie','bar','text','segments','dial'],openaiApi:['ring','pie','bar','text','segments','dial']};
+  anthropicApi:['ring','pie','bar','text','segments','dial','glyph','stack','tube','capsule','column'],openaiApi:['ring','pie','bar','text','segments','dial','glyph','stack','tube','capsule','column']};
 // Formes de la jauge des consommations (ids alignés sur updateStatusMenu côté natif). Les quatre
 // dernières viennent du moteur des widgets : une forme ajoutée là profite aux deux.
-const ICON_DESIGNS=['doubleRing','capsules','doubleArc','boldRing','reservoir','segments','hairline','thinRing','tube','grid','squircle'];
+const ICON_DESIGNS=['doubleRing','capsules','doubleArc','boldRing','reservoir','segments','hairline','thinRing','tube','grid','squircle','orbit','column','numeral'];
 // Icône et valeur d'un widget : auto (historique), icône + valeur, icône seule, valeur seule. Même liste que
 // TMWidgetDisplayModes côté natif ; une valeur inconnue s'affiche comme « auto ».
 const WIDGET_DISPLAYS=['auto','both','icon','value'];
@@ -505,7 +136,7 @@ const WIDGET_COLORS=[['auto','var(--muted)'],['blue','#4C90FF'],['sky','#66C2FF'
   ['slate','#6B7A90'],['white','#F2F4F8']];
 // Éléments colorables du panneau d'info de chaque widget (alignés sur TMWidgetElementKeys et ELEMENTS de widget.html).
 const PANEL_ELEMENTS={
-  cpu:['curve','perf','eff','user','system'],memory:['curve','app','wired','compressed','cache'],gpu:['curve','renderer','tiler'],
+  cpu:['curve','super','perf','eff','user','system'],memory:['curve','app','wired','compressed','cache'],gpu:['curve','renderer','tiler'],
   network:['down','up'],temperature:['curve'],battery:['curve'],disk:['read','write','volumes']};
 // Couleur libre : « #RRGGBB » strict, rien d'autre (le natif revalide).
 const HEX_COLOR=/^#[0-9a-fA-F]{6}$/;
@@ -553,13 +184,13 @@ const colorPickerBusy=()=>Date.now()<colorBusyUntil&&document.activeElement?.typ
 // widget.html). Absent d'un réglage = affiché (défaut). Le titre, la grande valeur et la courbe
 // principale restent toujours présents — seules ces sections optionnelles se règlent.
 const PANEL_SECTIONS={
-  cpu:['cores','split','load','processes'],
-  memory:['breakdown','stats','processes'],
-  gpu:['stages'],
-  network:['interfaces','session'],
-  temperature:['chart','detail','fans'],
-  battery:['chart','stats','details'],
-  disk:['chart','volumes']};
+  cpu:['split','cores','processes','gpu','history','load'],
+  memory:['breakdown','processes','stats','history','clean'],
+  gpu:['processes','stages','history'],
+  network:['addresses','publicip','processes','history','interfaces','session'],
+  temperature:['detail','power','fans','frequency','history','devices','chart'],
+  battery:['stats','details','history','devices','chart'],
+  disk:['chart','volumes','processes']};
 // Alertes système réglables. La pression mémoire suit l'échelle noyau (2 = avertissement,
 // 4 = critique), pas un pourcentage : ses « seuils » sont donc deux niveaux nommés.
 const ALERTS=[
@@ -576,11 +207,11 @@ function alertRows(p){
   return ALERTS.map(([key,choices,fmt])=>{
     const label=t('alert.'+key);
     const one=cfg[key]||{},on=one.on!==false,cur=one.threshold;
-    const toggle=`<button class="seg wc-toggle ${on?'on':''}" onclick="send('setAlert',{key:'${key}',on:${!on}})">${label}</button>`;
+    const name=`<button type="button" class="switch${on?' on':''}" role="switch" aria-checked="${on}" aria-label="${label}" onclick="send('setAlert',{key:'${key}',on:${!on}})"></button><span style="flex:1">${label}</span>`;
     // Sans seuils à choisir (événement pur, comme la réinitialisation hebdo) : interrupteur seul.
-    if(!on||!choices.length)return `<div class="wc-row">${toggle}</div>`;
-    const sel=`<span class="segmented wc-shapes">${choices.map(v=>`<button class="seg ${cur===v?'on':''}" onclick="send('setAlert',{key:'${key}',threshold:${v}})">${fmt(v)}</button>`).join('')}</span>`;
-    return `<div class="wc-row">${toggle}${sel}</div>`;
+    if(!on||!choices.length)return `<div class="wc-row">${name}</div>`;
+    const sel=`<span class="segmented">${choices.map(v=>`<button class="seg ${cur===v?'on':''}" onclick="send('setAlert',{key:'${key}',threshold:${v}})">${fmt(v)}</button>`).join('')}</span>`;
+    return `<div class="wc-row">${name}${sel}</div>`;
   }).join('');
 }
 // « Couleurs du panneau » : repliable, une ligne par élément du popup (courbe, cœurs de performance…).
@@ -594,6 +225,8 @@ function elementColorRows(id,stored){
   const rows=keys.map(el=>`<div class="wc-el-row"><span class="wc-el-label">${t('col.'+id+'.'+el)}</span><span class="wc-colors">${colorSwatches(own[el],{id,el},{textAuto:true})}</span></div>`).join('');
   return `<details class="wc-el" ${elementColorsOpen.has(id)?'open':''} ontoggle="toggleElementColors('${id}',this.open)"><summary>${t('col.title')}</summary>${rows}</details>`;
 }
+let openWidget=null;
+function toggleWidgetOptions(id){openWidget=openWidget===id?null:id;render();}
 function widgetConfigRows(p){
   const enabled=(p.menuBarWidgets||[]).filter(id=>WIDGETS.some(([w])=>w===id));
   const config=p.menuBarWidgetConfig||{},panels=p.widgetPanelConfig||{};
@@ -603,117 +236,24 @@ function widgetConfigRows(p){
                  ...WIDGETS.filter(([w])=>!enabled.includes(w))];
   return ordered.map(([id],index)=>{
     const label=t('mw.'+id),on=enabled.includes(id),cfg=config[id]||{},shapes=WIDGET_SHAPES[id]||['text'];
-    const shape=cfg.shape&&shapes.includes(cfg.shape)?cfg.shape:shapes[0],color=cfg.color||'auto';
-    const toggle=`<button class="seg wc-toggle ${on?'on':''}" title="${t(on?'widget.hide':'widget.show',{label})}" onclick="send('setMenuBarWidget',{id:'${id}',on:${!on}})"><span class="wc-dot"></span>${label}</button>`;
-    if(!on)return `<div class="wc-row">${toggle}</div>`;
-    const shapeSel=`<span class="segmented wc-shapes">${shapes.map(s=>`<button class="seg ${shape===s?'on':''}" onclick="send('setMenuBarWidgetStyle',{id:'${id}',shape:'${s}'})">${t('shape.'+s)}</button>`).join('')}</span>`;
-    const colorSel=`<span class="wc-colors">${colorSwatches(color,{id})}</span>`;
-    const secs=PANEL_SECTIONS[id]||[],pcfg=panels[id]||{};
-    const secSel=secs.length?`<div class="wc-sub"><span class="wc-sublabel">${t('widget.panel')}</span><span class="segmented">${secs.map(key=>{const sOn=pcfg[key]!==false;return `<button class="seg ${sOn?'on':''}" onclick="send('setWidgetPanelSection',{id:'${id}',section:'${key}',on:${!sOn}})">${t('panel.'+id+'.'+key)}</button>`}).join('')}</span></div>`:'';
+    const shape=cfg.shape&&shapes.includes(cfg.shape)?cfg.shape:shapes[0],color=cfg.color||'auto',open=on&&openWidget===id;
+    const onOff=`<button type="button" class="switch${on?' on':''}" role="switch" aria-checked="${on}" aria-label="${t(on?'widget.hide':'widget.show',{label})}" title="${t(on?'widget.hide':'widget.show',{label})}" onclick="send('setMenuBarWidget',{id:'${id}',on:${!on}})"></button>`;
     // Déplacement dans la barre des menus : ← vers la gauche, → vers la droite. Désactivés en butée.
-    const move=`<span class="wc-move"><button class="seg" ${index===0?'disabled':''} title="${t('widget.left')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:-1})">←</button><button class="seg" ${index===enabled.length-1?'disabled':''} title="${t('widget.right')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:1})">→</button></span>`;
-    const disp=displayValue(cfg.display);
-    const dispSel=`<div class="wc-sub wc-display"><span class="wc-sublabel">${t('wc.display.label')}</span><span class="segmented" role="group" aria-label="${t('wc.display.label')}">${WIDGET_DISPLAYS.map(m=>`<button class="seg ${disp===m?'on':''}" aria-pressed="${disp===m}"${m==='auto'?` title="${t('wc.display.autoHint')}"`:''} onclick="send('setMenuBarWidgetStyle',{id:'${id}',display:'${m}'})">${t('wc.display.'+m)}</button>`).join('')}</span></div>`;
-    return `<div class="wc-row">${toggle}${move}${shapeSel}${colorSel}</div>${dispSel}${secSel}${elementColorRows(id,p.widgetElementColors)}${apiWidgetAccountRow(id,cfg)}`;
+    const move=on&&enabled.length>1?`<span class="wc-move"><button class="seg" ${index===0?'disabled':''} title="${t('widget.left')}" aria-label="${t('widget.left')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:-1})">←</button><button class="seg" ${index===enabled.length-1?'disabled':''} title="${t('widget.right')}" aria-label="${t('widget.right')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:1})">→</button></span>`:'';
+    const head=`<div class="wc-head">${onOff}<button type="button" class="wc-name" ${on?`aria-expanded="${open}" onclick="toggleWidgetOptions('${id}')"`:'disabled'}><span>${label}</span>${on?`<small>${t('shape.'+shape)}</small>`:''}</button>${move}</div>`;
+    if(!open)return `<div class="wc-item">${head}</div>`;
+    const shapeSel=`<span class="segmented">${shapes.map(s=>`<button class="seg ${shape===s?'on':''}" onclick="send('setMenuBarWidgetStyle',{id:'${id}',shape:'${s}'})">${t('shape.'+s)}</button>`).join('')}</span>`;
+    const colorSel=`<span class="wc-colors">${colorSwatches(color,{id})}</span>`,disp=displayValue(cfg.display);
+    const dispSel=`<span class="wc-display"><span class="segmented" role="group" aria-label="${t('wc.display.label')}">${WIDGET_DISPLAYS.map(m=>`<button class="seg ${disp===m?'on':''}" aria-pressed="${disp===m}"${m==='auto'?` title="${t('wc.display.autoHint')}"`:''} onclick="send('setMenuBarWidgetStyle',{id:'${id}',display:'${m}'})">${t('wc.display.'+m)}</button>`).join('')}</span></span>`;
+    const secs=PANEL_SECTIONS[id]||[],pcfg=panels[id]||{};
+    const secSel=secs.length?`<span>${t('widget.panel')}</span><span><span class="segmented many">${secs.map(key=>{const sOn=pcfg[key]!==false;return `<button class="seg ${sOn?'on':''}" aria-pressed="${sOn}" onclick="send('setWidgetPanelSection',{id:'${id}',section:'${key}',on:${!sOn}})">${t('panel.'+id+'.'+key)}</button>`}).join('')}</span></span>`:'';
+    const els=elementColorRows(id,p.widgetElementColors);
+    return `<div class="wc-item open">${head}<div class="wc-body"><span>${t('wc.shape')}</span><span>${shapeSel}</span><span>${t('wc.color')}</span>${colorSel}<span>${t('wc.display.label')}</span>${dispSel}${secSel}${els?`<span></span>${els}`:''}</div>${apiWidgetAccountRow(id,cfg)}</div>`;
   }).join('');
 }
 let appData=null,currentView='overview';
 
-// Rebuilds one window's series from the rolling history file and draws it as an inline sparkline.
-// The last point is emphasised so "where am I now" reads without hunting.
-function quotaSparkline(history,key,color){
-  const pts=(history||[]).map(row=>({t:row.t,v:row.p?.[key]})).filter(p=>typeof p.v==='number');
-  if(pts.length<2)return '';
-  const recent=pts.slice(-60);
-  const w=132,h=26,max=100;
-  const x=i=>i/(recent.length-1)*w;
-  const y=v=>h-(v/max)*h;
-  const line=recent.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
-  const area=`${line} L${w},${h} L0,${h} Z`;
-  const last=recent[recent.length-1];
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="--c:${color}">
-    <path class="area" d="${area}"/><path class="line" d="${line}"/>
-    <circle class="tip" cx="${w}" cy="${y(last.v).toFixed(1)}" r="2"/></svg>`;
-}
 
-// Coût équivalent API (feature 16). « usage terminal » partout : le web n'est pas journalisé.
-// Deux devises côte à côte. L'euro vient d'un taux daté (costs.eurPerUsd), pas d'un appel réseau.
-// Montants en chiffres entiers avec séparateur de milliers (« 79 739 $ »), jamais abrégés en « k ».
-// Sous 10, deux décimales pour ne pas afficher « 9 $ » quand c'est 9,00.
-const fmt1=(v,currency)=>I.money(v,currency,v>=10?0:2);
-const fmtUSD=v=>v==null?'':fmt1(v,'USD');
-const fmtDual=v=>{const r=appData?.costs?.eurPerUsd; if(v==null)return ''; return r?`${fmt1(v,'USD')} · ${fmt1(v*r,'EUR')}`:fmt1(v,'USD');};
-// Le coût équivalent API vient des logs locaux de `claude` et `codex`, qui ne portent aucune
-// identité de compte : il est à l'échelle de la machine. L'afficher sur chaque carte le ferait
-// compter plusieurs fois ; il reste donc au niveau du fournisseur, explicitement étiqueté.
-// Un état de reset reste affichable deux heures après son observation (TMManualResetMaxAge côté
-// natif) : la page Utilisation de Claude n'est relue qu'une fois par demi-heure, et une lecture
-// ratée ne doit pas faire disparaître des crédits qui existent toujours.
-const RESET_MAX_AGE=7200;
-const resetFresh=reset=>Number.isFinite(reset.observedAt)&&Date.now()/1000-reset.observedAt<RESET_MAX_AGE&&reset.observedAt<=Date.now()/1000+5;
-function manualResetLine(w,account){
-  const primary=account.provider==='openai'?w.primaryLimit!==false&&isWeekly(w):!isScopedWeekly(w)&&(isWeekly(w)||String(w.windowId)==='five_hour');
-  if(!primary)return '';
-  const reset=account.manualReset||{},fresh=resetFresh(reset);
-  const status=fresh?reset.status:'unknown';
-  if(status==='available'){
-    if(account.provider==='claude'&&reset.scope==='weekly'&&!isWeekly(w))return '';
-    if(account.provider==='claude'&&reset.scope==='session'&&isWeekly(w))return '';
-    const count=Number.isInteger(reset.count)&&reset.count>0?t('reset.availableN',{n:reset.count}):t('reset.available');
-    const detail=account.provider==='claude'&&reset.scope==='unknown'?t('reset.scopeUnknown'):'';
-    return `<div class="manual-reset available">${t('reset.manual')}${count}${detail}${resetExpiries(reset)}</div>`;
-  }
-  return '';  // « aucun » ou « non vérifié » n'aide à rien décider
-}
-// Réinitialisations Fable (Claude) : liste propre, affichée comme les crédits de reset OpenAI.
-function fableResetBlock(account){
-  const reset=account.manualReset||{},credits=Array.isArray(reset.fableCredits)?reset.fableCredits:[];
-  if(account.provider!=='claude'||!resetFresh(reset)||!credits.length)return '';
-  // Le titre de chaque crédit (« Réinitialisation Fable ») répéterait l'en-tête de la liste.
-  return `<div class="manual-reset available">${t('reset.fable')}${t('reset.availableN',{n:credits.length})}${resetExpiries({credits:credits.map(({title,...c})=>c)})}</div>`;
-}
-// Expiration des resets manuels : date et délai de chaque crédit (OpenAI), ou la mention lue sur
-// la page Usage de Claude. Rien quand la source ne la donne pas — jamais de date supposée.
-// Jours calendaires locaux jusqu'à ts (secondes) : une échéance ce soir est « aujourd'hui », pas « demain ».
-function calendarDays(ts){const day=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
-  return Math.round((day(new Date(ts*1000))-day(new Date()))/86400000);}
-function resetExpiries(reset){
-  const credits=Array.isArray(reset.credits)?reset.credits:[];
-  if(credits.length){
-    const fmt=ts=>{const days=calendarDays(ts),at=new Date(ts*1000);
-      // L'année n'est écrite que si elle diffère de l'année en cours (« 9 mars 2027 »).
-      const far=at.getFullYear()!==new Date().getFullYear();
-      // 23:59:59 = la sonde Claude n'a lu qu'une date : aucune heure limite à afficher.
-      const dateOnly=at.getHours()===23&&at.getMinutes()===59&&at.getSeconds()===59;
-      return `${I.date(ts*1000,{day:'numeric',month:'short',...(far?{year:'numeric'}:{}),...(dateOnly?{}:{hour:'2-digit',minute:'2-digit'})})} (${days<=0?t('d.today'):days===1?t('d.tomorrow'):t('d.inDays',{n:days})})`;};
-    // « sans expiration » n'a de sens que pour OpenAI (champ explicite) ; une mention Claude non
-    // convertie en date est reprise telle quelle, et une ligne sans information est omise.
-    const rows=credits.map(c=>{const title=(c.title?esc(c.title)+' · ':'')+(c.usable===false?'<span class="reset-later">'+t('reset.unusable')+'</span> · ':'');
-      if(Number.isFinite(c.expiresAt))return `<li class="${c.expiresAt-Date.now()/1000<3*86400?'soon':''}">${title}${t('reset.expires',{date:fmt(c.expiresAt)})}</li>`;
-      if(c.expiryText)return `<li>${title}${t('reset.expiry',{text:esc(c.expiryText)})}</li>`;
-      return c.resetType?`<li>${title}${t('reset.noExpiry')}</li>`:'';}).filter(Boolean);
-    return rows.length?`<ul class="reset-expiries">${rows.join('')}</ul>`:'';
-  }
-  return reset.expiryText?`<span class="reset-expiry"> · ${esc(reset.expiryText)}</span>`:'';
-}
-function quotaCard(w,account,history){const id=account.provider,value=used(w),key=historyKey(account,w);return `<div class="quota-card" data-level="${levelOf(value)}" data-kind="${isWeekly(w)?'weekly':'session'}" style="--pct:${value??0}"><div class="quota-top"><span>${esc(I.label(w.label))}</span><strong>${value===null?'—':t('q.remaining',{v:I.pct(100-value)})}</strong></div><div class="quota-track" style="--provider:${providerColor(id)}"><i style="width:${value??0}%"></i></div><div class="quota-foot"><small>${t('q.resetLine',{in:countdown(w.resetsAt),at:resetFull(w.resetsAt)})}${exhaustLine(w)}</small>${quotaSparkline(history,key,providerColor(id))}</div>${manualResetLine(w,account)}</div>`}
-// Toujours en millions de tokens, homogène d'une ligne à l'autre : une décimale sous le milliard,
-// entier avec séparateur de milliers au-delà (« 9 741 M » plutôt que « 9.7 G »).
-const fmtTokens=v=>{if(v==null)return '';const m=v/1e6;return `${m>=1000?I.num(Math.round(m),0):I.num(m,1)} M`;};
-// Infobulle des tarifs standard, par million de tokens, pour les modèles présents dans la fenêtre.
-function tariffTitle(prices){
-  const models=Object.keys(prices||{});
-  if(!models.length)return '';
-  const lines=models.map(m=>t('tariff.line',{model:m,input:prices[m].input,output:prices[m].output,cacheRead:prices[m].cacheRead,cacheWrite:prices[m].cacheWrite,extra:prices[m].cacheWrite1h?t('tariff.extra',{v:prices[m].cacheWrite1h}):''}));
-  return t('tariff.title')+'\n'+lines.join('\n');
-}
-// Tableau Modèle | Tokens | Coût, trié par coût décroissant (côté natif) ; non tarifés en fin, coût «—».
-function modelBreakdown(d){
-  const rows=d.breakdown||[];
-  if(!rows.length)return '';
-  const body=rows.map(r=>`<tr class="model-row${r.cost==null?' unpriced':''}"><td>${esc(r.model)}</td><td class="num">${fmtTokens(r.tokens)}</td><td class="num">${r.cost==null?'—':fmtDual(r.cost)}</td></tr>`).join('');
-  return `<table class="model-table"><thead><tr><th>${t('cost.model')}</th><th class="num">${t('cost.tokens')}</th><th class="num">${t('cost.cost')}</th></tr></thead><tbody>${body}</tbody></table>`;
-}
 // Période affichée par le compteur équivalent API. Choix d'affichage, pas un réglage de fond :
 // il vit ici plutôt que dans les préférences natives, et vaut pour les deux fournisseurs à la
 // fois — comparer Claude sur 8 jours et ChatGPT sur 30 n'aurait aucun sens.
@@ -722,34 +262,15 @@ let costPeriod='d8';
 function setCostPeriod(key){costPeriod=key;render();}
 // Le compteur couvre TOUS les comptes du fournisseur : les journaux de session terminal ne sont
 // pas rattachés à un compte, et c'est bien le volume général qu'on veut voir ici.
-function providerCostTotal(id){
+const providerCostTotal=id=>costRows(appData?.costs,id,costPeriod);
+function costSection(){
   const c=appData?.costs;
   if(!c)return '';
-  if(c.scanning)return `<div class="cost-total scanning">⟳ ${t('cost.scanning')}</div>`;
-  const d=id==='openai'?c.codex:c.claude;
-  if(!d)return '';
-  // Repli sur l'ancien format (payload d'une version antérieure) : mieux vaut le total 8 jours
-  // seul qu'un bloc vide.
-  const p=d.periods?.[costPeriod]||(d.total8d!=null?{total:d.total8d,breakdown:d.breakdown,prices:d.prices,unpricedTokens:d.unpricedTokens}:null);
-  if(!p||p.total==null)return '';
-  const label=t('cost.'+(COST_PERIODS.includes(costPeriod)?costPeriod:COST_PERIODS[0]));
-  const partial=Number(p.unpricedTokens)>0;
-  const unpriced=partial?`<div class="cost-warn">${t('cost.unpriced',{n:Math.round(p.unpricedTokens/1e6)})}</div>`:'';
-  const title=tariffTitle(p.prices);
-  const switcher=d.periods?`<span class="segmented cost-period">${COST_PERIODS.map(k=>`<button class="seg ${costPeriod===k?'on':''}" onclick="setCostPeriod('${k}')">${t('cost.'+k)}</button>`).join('')}</span>`:'';
-  return `<div class="cost-total"><div class="cost-total-head"><div class="cost-total-label">${t('cost.apiEquiv',{period:label})}${partial?t('cost.partial'):id==='openai'?t('cost.approx'):''}</div>${switcher}</div><div class="cost-total-amount"${title?` title="${esc(title)}"`:''}>${id==='openai'?'~ ':''}${fmtDual(p.total)}</div>${unpriced}<div class="summary-note">${t('cost.note')}${id==='openai'?t('cost.noteOpenAI'):''}</div>${modelBreakdown(p)}<button class="button cost-export" onclick="send('exportCostsCSV')">${t('cost.export')}</button></div>`;
-}
-// Un compte dans la vue Volumes : ses fenêtres, sa fraîcheur, son erreur éventuelle.
-// Prochaine facturation de l'abonnement. « vers le » quand la date est reportée d'une échéance
-// passée (jeton OpenAI pas encore rafraîchi) : utile pour s'organiser, pas une date contractuelle.
-function billingLine(account){
-  const b=account?.billing;
-  if(b?.status!=='known'||!Number.isFinite(b.nextAt))return '';
-  const at=new Date(b.nextAt*1000),days=calendarDays(b.nextAt);
-  const date=I.date(at,{day:'numeric',month:'long'});
-  const when=days<=0?t('d.today'):days===1?t('d.tomorrow'):t('d.inDays',{n:days});
-  const plan=b.plan?` · ${esc(String(b.plan).replace(/^\w/,c=>c.toUpperCase()))}`:'';
-  return `<div class="billing-line ${days<=3?'soon':''}" title="${t(b.estimated?'billing.estimatedTip':'billing.tip')}">${t(b.estimated?'billing.around':'billing.on',{date})} · ${when}${plan}</div>`;
+  const period=`<span class="segmented">${COST_PERIODS.map(k=>`<button class="seg ${costPeriod===k?'on':''}" onclick="setCostPeriod('${k}')">${t('cost.'+k)}</button>`).join('')}</span>`;
+  if(c.scanning)return `${secHead(t('cost.title'))}<div class="sheet"><div class="empty">${t('cost.scanning')}</div></div>`;
+  const table=costTable(c,costPeriod);
+  if(!table)return '';
+  return `${secHead(t('cost.title'),{end:`${period}<button class="button cost-export" onclick="send('exportCostsCSV')">${t('cost.export')}</button>`})}<div class="sheet">${table}<div class="table-note">${t('cost.note')}${t('cost.noteOpenAI')}${c.asOf?' '+t('cost.asOf',{asOf:c.asOf,fxAsOf:c.fxAsOf||'—'}):''}</div></div>`;
 }
 function extraCreditsCard(account){
   const c=account.extraCredits||{},known=c.status==='known';
@@ -763,90 +284,63 @@ function extraCreditsCard(account){
   }else if(known){
     value=typeof c.balance==='number'?(c.balance===0?t('credits.none'):t('credits.moneyLeft',{v:money(c.balance,c.balanceCurrency||c.currency)})):t('credits.prepaidUnavailable');
     const rows=[];
-    if(typeof c.used==='number')rows.push(t('credits.used',{v:money(c.used)}));
-    if(typeof c.monthlyLimit==='number')rows.push(t('credits.limit',{v:money(c.monthlyLimit)}));
+    const idle=c.enabled===false&&!c.used;  // désactivé et jamais entamé : le dire suffit
+    if(!idle&&typeof c.used==='number')rows.push(t('credits.used',{v:money(c.used)}));
+    if(!idle&&typeof c.monthlyLimit==='number')rows.push(t('credits.limit',{v:money(c.monthlyLimit)}));
     if(c.enabled===false)rows.push(t('credits.disabled'));
     detail=rows.join(' · ');
   }
   if(c.observedAt&&Date.now()/1000-c.observedAt>120)detail=[detail,t('credits.lastReading',{v:ageLabel(c.observedAt)})].filter(Boolean).join(' · ');
-  return `<div class="extra-credits" style="padding:12px 14px;margin-top:12px;border:1px solid var(--hair);border-radius:8px;background:var(--panel-bg)"><span style="font-size:12px;color:var(--muted)">${t('credits.title')}</span><strong style="display:block;margin-top:4px">${esc(value)}</strong>${detail?`<small style="display:block;margin-top:4px;color:var(--muted)">${esc(detail)}</small>`:''}</div>`;
+  return fact(t('credits.title'),esc(value),esc(detail));
 }
 // Calculée côté natif (TMSwitchSuggestions) : un autre compte du même fournisseur, nettement moins entamé.
+const fact=(label,value,sub='',cls='')=>`<div class="fact${cls?' '+cls:''}"><span>${label}</span><b>${value}</b>${sub?`<small>${sub}</small>`:''}</div>`;
 const switchLine=account=>{const s=appData?.switchSuggestions?.[account.accountId];return s?`<div class="switch-hint">${esc(t('switch.suggest',{label:s.label,v:I.pct(s.usedPercent)}))}</div>`:''};
+// Une ligne par compte. La semaine est déjà sur le cadran et le calendrier : on ne trouve ici que ce qu'ils ne
+// disent pas (abonnement, autres fenêtres, crédits, resets) et ce qui demande une action.
 function accountBlock(account,history){
-  const windows=windowsFor(account.provider,account),connected=isConnected(account.provider,account);
-  const cards=windows.length?windows.map(w=>quotaCard(w,account,history)).join(''):`<div class="quota-empty">${connected?t('acct.noWindow'):`${t('acct.notConnected')}.<br><button class="account-action" onclick="goToView('connections')">${t('acct.openConnections')}</button>`}</div>`;
-  const freshness=account.capturedAt?`<div class="freshness ${account.stale?'stale':''}">${account.liveSource?t('acct.live'):account.stale?t('acct.staleReading'):t('acct.lastReading')}${ageLabel(account.capturedAt)}</div>`:'';
-  const identity=accountIdentity(account);
-  return `<div class="account-block" data-connected="${connected?1:0}" data-error="${account.error?1:0}"><div class="account-block-head"><strong>${esc(account.label)}${identity?`<span class="account-identity">${esc(identity)}</span>`:''}</strong><span class="status-label"><i></i>${connected?(account.error?t('acct.attention'):t('acct.connected')):t('acct.notConnected')}</span></div>${freshness}${billingLine(account)}${switchLine(account)}<div class="quota-grid">${cards}</div>${fableResetBlock(account)}${extraCreditsCard(account)}${account.error?`<div class="quota-error">${esc(I.tm(account.error))}</div>`:''}</div>`;
+  const connected=isConnected(account.provider,account),all=windowsFor(account.provider,account),identity=accountIdentity(account);
+  const main=StatusQuota.mainWeekly(all),b=billingParts(account),facts=[];
+  if(b)facts.push(fact(b.plan||t('acct.plan'),t(b.estimated?'billing.around':'billing.on',{date:b.date}),b.when,b.days<=3?'soon':''));
+  for(const w of all)if(w!==main){
+    const value=used(w),level=levelOf(value);
+    facts.push(fact(esc(I.label(w.label)),value===null?'—':t('q.remaining',{v:I.pct(100-value)}),`${t('q.resetLine',{in:countdown(w.resetsAt),at:resetFull(w.resetsAt)})}${exhaustLine(w)}`,level==='crit'?'crit':level==='warn'?'warn':''));
+  }
+  const credits=account.extraCredits||{};
+  if(!(credits.unit==='money'&&credits.balance===0))facts.push(extraCreditsCard(account));  // un solde nul n'apprend rien
+  const state=!connected?`<span class="status-label">${t('acct.notConnected')}</span><button class="account-action primary" onclick="goToView('connections')">${t('acct.openConnections')}</button>`:account.error?`<span class="status-label">${t('acct.attention')}</span>`:'';
+  // Une mesure en direct se passe de mention ; ancienne, elle change la lecture.
+  const stale=connected&&account.capturedAt&&(account.stale||!account.liveSource)?`<div class="freshness ${account.stale?'stale':''}">${account.stale?t('acct.staleReading'):t('acct.lastReading')}${ageLabel(account.capturedAt)}</div>`:'';
+  const more=[account.error?`<div class="quota-error">${esc(I.tm(account.error))}</div>`:'',connected&&!all.length?`<div>${t('acct.noWindow')}</div>`:'',stale,switchLine(account),
+    main?manualResetLine(main,account):'',...all.filter(w=>w!==main).map(w=>manualResetLine(w,account)),fableResetBlock(account)].join('');
+  return `<div class="acct account-block" data-connected="${connected?1:0}" data-error="${account.error?1:0}" style="--provider:${providerColor(account.provider)}"><div class="acct-name"><i class="dot"></i><span><strong>${esc(account.label)}</strong>${identity?`<small class="account-identity">${esc(identity)}</small>`:''}</span></div><div class="facts">${facts.filter(Boolean).join('')}</div><div class="acct-end">${main?quotaSparkline(history,historyKey(account,main),providerColor(account.provider)):''}${state}</div><div class="acct-more">${more}</div></div>`;
 }
-function providerBlock(provider,accounts,history){
-  const blocks=accounts.length?accounts.map(a=>accountBlock(a,history)).join(''):`<div class="quota-empty">${t('acct.none',{name:provider.name})}<br><button class="account-action" onclick="goToView('connections')">${t('acct.add')}</button></div>`;
-  // Le fournisseur annonce combien de comptes il porte et ouvre l'endroit où on en ajoute : sans
-  // ce chemin, « voir Connexions » n'était qu'une phrase, et l'ajout restait à découvrir.
-  const manage=`<button class="provider-manage" onclick="goToView('connections')" title="${t('acct.manageTip',{name:provider.name})}">${t('acct.manage')}</button>`;
-  return `<section class="provider-block" data-provider="${provider.id}" style="--provider:${providerColor(provider.id)}"><div class="provider-block-head"><div class="provider"><i class="provider-dot"></i>${provider.name}</div><span class="status-label"><i></i>${t('acct.count',{n:accounts.length})}${manage}</span></div>${blocks}${providerCostTotal(provider.id)}</section>`;
+// Fournisseur sans compte : une ligne pour en ajouter un.
+const missingProvider=p=>`<div class="row" style="--provider:${providerColor(p.id)}"><i class="dot"></i><span style="flex:1;color:var(--muted)">${t('acct.none',{name:p.name})}</span><button class="account-action primary" onclick="goToView('connections')">${t('acct.add')}</button></div>`;
+const secHead=(title,{desc='',end=''}={})=>`<div class="sec-head"><h2>${title}</h2>${desc?`<p title="${desc}">${desc}</p>`:''}${end?`<div class="end">${end}</div>`:''}</div>`;
+function weeklySection(data){
+  const chart=weeklyChart(data);
+  return chart?`${secHead(t('weekly.title'),{end:`<button class="button" title="${t('set.export.desc')}" onclick="send('exportHistoryCSV')">${t('cost.export')}</button>`})}<div class="sheet">${chart}</div>`:'';
 }
-// Vue « 7 jours » (feature 7) : superpose les fenêtres hebdomadaires des deux fournisseurs sur
-// une semaine glissante, à partir de l'historique horodaté. OpenAI y figure au même titre que
-// Claude (feature 11), puisque l'historique stocke les deux.
-// Une série par compte et par fenêtre hebdomadaire. Les clés en dur d'avant le multi-comptes ne
-// pouvaient nommer qu'un compte par fournisseur ; la couleur vient du fournisseur, nuancée par le
-// rang du compte pour que deux comptes Claude restent distinguables.
-// Les thèmes n'exposent que --chart-a et --chart-b : au-delà du premier compte, la couleur du
-// fournisseur est déclinée par rang plutôt que de pointer des jetons qui n'existent pas — une
-// variable absente donnerait une courbe invisible, sans rien signaler.
-const seriesColor=(providerId,rank)=>rank===0?providerColor(providerId)
-  :`color-mix(in oklab, ${providerColor(providerId)} ${Math.max(30,100-rank*22)}%, var(--chart-a))`;
-function weeklySeriesFor(data){
-  const out=[];
-  PROVIDERS.forEach(p=>{
-    accountsOf(data,p.id).forEach((account,rank)=>{
-      windowsFor(p.id,account).filter(isWeekly).forEach(w=>{
-        const suffix=isScopedWeekly(w)?` ${I.label(w.label)}`:` ${t('q.weekSuffix')}`;
-        out.push({key:historyKey(account,w),label:`${account.label}${suffix}`,
-                  color:isScopedWeekly(w)?'var(--chart-b)':seriesColor(p.id,rank)});
-      });
-    });
-  });
-  return out;
+let accountSort='reset',chosenAccount=null;
+function chooseAccount(id){chosenAccount=id;render();}
+// Même cadran et même calendrier que le popup (quota-view.js).
+function quotaTop(accounts){
+  const rows=accounts.map(StatusQuotaView.accountSummary);
+  const x=rows.find(r=>r.account.accountId===chosenAccount)||rows.find(r=>r.weekly)||rows[0];
+  if(!x)return '';
+  return `<div class="sheet"><div class="quota-top">${StatusQuotaView.hero(rows,x,148)}<div>${rows.map(r=>StatusQuotaView.lane(r,r===x&&rows.length>1)).join('')}${rows.some(r=>r.weekly)?StatusQuotaView.dayScale():''}</div></div></div>`;
 }
-// `data` et non le seul historique : les séries se déduisent des comptes, et aller les chercher
-// dans le global appData rendait la fonction dépendante d'un état invisible depuis sa signature.
-function weeklyChart(data){
-  const history=data?.history;
-  if(!history||history.length<2)return '';
-  const now=Date.now()/1000, start=now-7*86400, W=920, H=150;
-  const x=ts=>(ts-start)/(now-start)*W;
-  const y=v=>H-(v/100)*H;
-  const series=weeklySeriesFor(data).map(s=>{
-    const pts=history.map(r=>({t:r.t,v:r.p?.[s.key]})).filter(p=>p.t>=start&&typeof p.v==='number');
-    return {...s,pts};
-  }).filter(s=>s.pts.length>1);
-  if(!series.length)return '';
-  const paths=series.map(s=>{
-    const line=s.pts.map((p,i)=>`${i?'L':'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
-    const last=s.pts[s.pts.length-1];
-    return `<path fill="none" stroke="${s.color}" stroke-width="1.6" vector-effect="non-scaling-stroke" d="${line}"/>`+
-           `<circle cx="${x(last.t).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="2.5" fill="${s.color}"/>`;
-  }).join('');
-  // Repères de jours : une ligne verticale discrète par 24 h.
-  let grid='';
-  for(let d=1;d<7;d++){const gx=x(start+d*86400);grid+=`<line x1="${gx}" y1="0" x2="${gx}" y2="${H}" stroke="var(--hair)" stroke-width="0.5"/>`}
-  const legend=series.map(s=>`<span class="wk-leg"><i style="background:${s.color}"></i>${s.label}</span>`).join('');
-  return `<div class="weekly"><div class="section-head"><div><h2>${t('weekly.title')}</h2><p>${t('weekly.sub')}</p></div></div>
-    <svg class="wk-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${paths}</svg>
-    <div class="wk-legend">${legend}</div></div>`;
-}
-let accountSort='reset';
 function setAccountSort(value){if(['remaining','reset','name'].includes(value)){accountSort=value;render();}}
 function sortedAccounts(accounts,mode=accountSort){return [...accounts].sort(mode==='name'?(a,b)=>String(a.label).localeCompare(String(b.label),I.locale):mode==='reset'?compareByReset:compareByRemaining);}
 function notificationsNotice(data){return data.prefs?.notificationsAuthorized===false?`<aside class="notice"><div><strong>${t('notice.title')}</strong><p>${t('notice.body')}</p></div><button class="button" onclick="send('openNotificationSettings')">${t('notice.open')}</button></aside>`:'';}
 function overview(data){
-  // Les synthèses par fournisseur et le « compte le plus contraint » ont été retirés : les blocs par
-  // compte ci-dessous disent déjà tout, et c'est le volume hebdo par compte qui compte.
-  const backoff=data.backoffCount?`<span class="toolbar-warn">⚠ ${t('ov.backoff',{n:data.backoffCount})}</span>`:'';
-  return `<div class="toolbar"><h1>Status</h1>${backoff}<span class="toolbar-meta">${t('ov.lastReading',{v:data.updatedAt?I.date(data.updatedAt,{hour:'2-digit',minute:'2-digit'}):t('ov.waiting')})}</span><button class="button" ${data.refreshing?'disabled':''} onclick="send('refresh')">${data.refreshing?t('ov.refreshing'):t('ov.refresh')}</button></div>${notificationsNotice(data)}<div class="sort-row"><label for="accountSort">${t('ov.sort')}</label><select id="accountSort" onchange="setAccountSort(this.value)">${['remaining','reset','name'].map(v=>`<option value="${v}" ${accountSort===v?'selected':''}>${t('ov.sort.'+v)}</option>`).join('')}</select></div><div class="provider-blocks">${PROVIDERS.map(p=>providerBlock(p,sortedAccounts(accountsOf(data,p.id)),data.history)).join('')}</div>${weeklyChart(data)}`;
+  const backoff=data.backoffCount?`<span class="toolbar-warn">${t('ov.backoff',{n:data.backoffCount})}</span>`:'';
+  const accounts=sortedAccounts(PROVIDERS.flatMap(p=>accountsOf(data,p.id))),missing=PROVIDERS.filter(p=>!accountsOf(data,p.id).length);
+  const sort=accounts.length>1?`<select id="accountSort" aria-label="${t('ov.sort')}" title="${t('ov.sort')}" onchange="setAccountSort(this.value)">${['remaining','reset','name'].map(v=>`<option value="${v}" ${accountSort===v?'selected':''}>${t('ov.sort.'+v)}</option>`).join('')}</select>`:'';
+  return `<div class="toolbar"><h1>${t('sg.quotas')}</h1>${backoff}<span class="toolbar-meta">${t('ov.lastReading',{v:data.updatedAt?I.date(data.updatedAt,{hour:'2-digit',minute:'2-digit'}):t('ov.waiting')})}</span><button class="button" ${data.refreshing?'disabled':''} onclick="send('refresh')">${data.refreshing?t('ov.refreshing'):t('ov.refresh')}</button></div>${notificationsNotice(data)}${quotaTop(accounts)}
+    ${secHead(t('sg.accounts'),{end:`${sort}<button class="button" onclick="goToView('connections')">${t('acct.manage')}</button>`})}<div class="sheet">${accounts.map(a=>accountBlock(a,data.history)).join('')}${missing.map(missingProvider).join('')}</div>
+    ${weeklySection(data)}${costSection()}`;
 }
 // Grammaire de menuBarMetric, identique au natif (StatusQuota.h) et au popover.
 function parseMetric(metric){
@@ -858,7 +352,7 @@ function parseMetric(metric){
   if(parts.length>=2)return {provider:parts[0],kind:parts.slice(1).join(':'),value};
   return {lowest:true,value};
 }
-const onOff=v=>v?t('set.on'):t('set.off');
+const toggle=(on,action,label)=>`<button type="button" class="switch${on?' on':''}" role="switch" aria-checked="${Boolean(on)}" aria-label="${label}" onclick="send('${action}')"></button>`;
 let lidMinutes=30,lidConstant=false;  // constant : MacBook Air seulement (sans échéance)
 function startLidMode(){
   if(lidConstant&&appData?.tools?.lidMode?.fanlessMac){send('startLidConstant');return;}
@@ -879,13 +373,13 @@ function lidAutoText(a){
 }
 function lidAutoSettings(lid){
   const a=lid.auto||{};
-  return `<div class="lid-auto" style="margin-top:14px"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${a.enabled?'checked':''} onchange="send('setLidAuto',{enabled:this.checked})"> ${t('lid.auto.toggle')}</label><small style="display:block;color:var(--muted);margin-top:4px">${t('lid.auto.desc')}</small>${a.enabled?`<p class="connection-note" role="status">${esc(lidAutoText(a))}</p>`:''}</div>`;
+  return `<div class="lid-auto controls"><label><input type="checkbox" ${a.enabled?'checked':''} onchange="send('setLidAuto',{enabled:this.checked})"> ${t('lid.auto.toggle')}</label><small class="connection-note">${t('lid.auto.desc')}</small>${a.enabled?`<p class="connection-note" role="status">${esc(lidAutoText(a))}</p>`:''}</div>`;
 }
 function lidModeSettings(data){
   const lid=data.tools?.lidMode||{},active=lid.active===true&&!lid.unconfirmed;
   const auto=active&&['running','stopping'].includes(lid.auto?.state)?`${t('lid.auto.tag')} · `:'';
   const pending=lid.restorationPending&&!active;
-  return `<section class="setting" data-group="system" style="display:block"><div class="setting-copy"><strong>${t('lid.title')}</strong><small>${t('lid.desc')}${lid.fanlessMac?`<br>${t('lid.airNote')}`:''}</small></div><div class="lid-controls" style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px">${!active&&!pending&&!lid.unconfirmed&&lid.fanlessMac?`<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${lidConstant?'checked':''} onchange="lidConstant=this.checked;render()"> ${t('lid.constant')}</label>`:''}${!active&&!pending&&!lid.unconfirmed&&!(lidConstant&&lid.fanlessMac)?`<label style="display:inline-flex;gap:6px">${t('lid.duration')} <input aria-label="${t('lid.durationAria')}" type="number" min="1" max="240" step="1" value="${lidMinutes}" oninput="lidMinutes=Number(this.value)" style="width:75px"> ${t('unit.min')}</label>`:''}${active?`<strong>${auto}${lid.constant?t('lid.constantActive'):t('lid.remaining',{n:Math.ceil((lid.remainingSeconds||0)/60)})}</strong><button class="button" onclick="send('stopLidMode')">${t('lid.stopNow')}</button>`:pending||lid.unconfirmed?`<strong>${t('lid.toCheck')}</strong><button class="button" onclick="send('stopLidMode')">${t('lid.stopRestore')}</button>${lid.unconfirmed&&lid.installerAvailable?`<button class="button" onclick="send('authorizeLidMode')">${t('lid.reinstall')}</button>`:''}`:lid.authorized?`<button class="button" ${lid.busy?'disabled':''} onclick="startLidMode()">${t('lid.start')}</button>`:`<button class="button" ${lid.available===false?'disabled':''} onclick="send('authorizeLidMode')">${lid.approvalRequired?t('lid.openAuth'):t('lid.authorize')}</button><span>${t('lid.authNote')}</span>`}</div><p class="connection-note" role="status">${esc(lid.message?I.tm(lid.message):t('lid.off'))}</p>${lid.available===false&&!lid.authorized?'':lidAutoSettings(lid)}</section>`;
+  return `<section class="setting stack" data-group="lid"><div class="setting-copy"><strong>${t('lid.title')}</strong><small>${t('lid.desc')}${lid.fanlessMac?`<br>${t('lid.airNote')}`:''}</small></div><div class="lid-controls controls">${!active&&!pending&&!lid.unconfirmed&&lid.fanlessMac?`<label><input type="checkbox" ${lidConstant?'checked':''} onchange="lidConstant=this.checked;render()"> ${t('lid.constant')}</label>`:''}${!active&&!pending&&!lid.unconfirmed&&!(lidConstant&&lid.fanlessMac)?`<label>${t('lid.duration')} <input aria-label="${t('lid.durationAria')}" type="number" min="1" max="240" step="1" value="${lidMinutes}" oninput="lidMinutes=Number(this.value)"> ${t('unit.min')}</label>`:''}${active?`<strong>${auto}${lid.constant?t('lid.constantActive'):t('lid.remaining',{n:Math.ceil((lid.remainingSeconds||0)/60)})}</strong><button class="button" onclick="send('stopLidMode')">${t('lid.stopNow')}</button>`:pending||lid.unconfirmed?`<strong>${t('lid.toCheck')}</strong><button class="button" onclick="send('stopLidMode')">${t('lid.stopRestore')}</button>${lid.unconfirmed&&lid.installerAvailable?`<button class="button" onclick="send('authorizeLidMode')">${t('lid.reinstall')}</button>`:''}`:lid.authorized?`<button class="button" ${lid.busy?'disabled':''} onclick="startLidMode()">${t('lid.start')}</button>`:`<button class="button" ${lid.available===false?'disabled':''} onclick="send('authorizeLidMode')">${lid.approvalRequired?t('lid.openAuth'):t('lid.authorize')}</button><span>${t('lid.authNote')}</span>`}</div><p class="connection-note" role="status">${esc(lid.message?I.tm(lid.message):t('lid.off'))}</p>${lid.available===false&&!lid.authorized?'':lidAutoSettings(lid)}</section>`;
 }
 let fanPercent=100,fanMinutes=15;
 const FAN_LEVELS=[60,80,100],FAN_DURATIONS=[15,30,60];
@@ -912,7 +406,7 @@ function fanBoostSettings(data){
     controls=`<button class="button" onclick="send('authorizeLidMode')">${lid.authorized?t('fan.updateService'):t('lid.authorize')}</button>`;
     note=t('fan.serviceOutdated');
   }
-  return `<section class="setting" data-group="system" style="display:block"><div class="setting-copy"><strong>${t('fan.title')}</strong><small>${t('fan.desc')}</small></div><p class="connection-note">${esc(rpm)}</p><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">${controls}</div><p class="connection-note" role="status">${esc(note)}</p></section>`;
+  return `<section class="setting stack" data-group="fan"><div class="setting-copy"><strong>${t('fan.title')}</strong><small>${t('fan.desc')}</small></div><p class="connection-note">${esc(rpm)}</p><div class="controls">${controls}</div><p class="connection-note" role="status">${esc(note)}</p></section>`;
 }
 // ─── Réglages · Barre des menus ─────────────────────────────────────────────
 // Une icône de quota par fournisseur (OpenAI à gauche, Claude à droite), puis les icônes système.
@@ -962,6 +456,12 @@ function iconSvg(style,remaining,color,size=18){
         :`<rect x="${f(x+.5)}" y="${f(y+.5)}" width="3.4" height="3.4" rx="1" fill="none" stroke="${color}"/>`}).join('');break;
     case 'squircle':g=`<clipPath id="${uid}"><rect x="2.6" y="2.6" width="12.8" height="12.8" rx="4"/></clipPath><rect x="2.6" y="2.6" width="12.8" height="12.8" rx="4" fill="${color}" fill-opacity=".2" stroke="${color}" stroke-width="1.2"/>`
       +(known&&v>0?`<rect x="2" y="${f(16-14*v)}" width="14" height="${f(14*v)}" fill="${color}" clip-path="url(#${uid})"/>`:'')+(known?'':`<rect x="6.5" y="8.1" width="5" height="1.4" fill="${color}"/>`);break;
+    case 'orbit':{const level=!known||v>.2?'currentColor':v>.05?'#FFBF40':'#FF615A',c=2*Math.PI*6.8;
+      g=`<circle cx="9" cy="9" r="6.8" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="2.2"/>`+(known&&v>0?`<circle cx="9" cy="9" r="6.8" fill="none" stroke="${level}" stroke-width="2.2" stroke-linecap="${v>=1?'butt':'round'}" stroke-dasharray="${f(c*v)} ${f(c)}" transform="rotate(-90 9 9)"/>`:'')
+        +`<circle cx="9" cy="9" r="2.4" fill="${color}"${known?'':' fill-opacity=".45"'}/>`;break}
+    case 'column':case 'numeral':{const level=!known||v>.2?color:v>.05?'#FFBF40':'#FF615A';
+      if(style==='column')g=`<rect x="5.2" y="1.2" width="7.6" height="15.6" rx="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/>`+(known&&v>0?`<rect x="7.2" y="${f(14.8-Math.max(3.6,11.6*v))}" width="3.6" height="${f(Math.max(3.6,11.6*v))}" rx="1.8" fill="${level}"/>`:'');
+      else g=`<text x="9" y="11.4" text-anchor="middle" font-size="${v>=1?9.5:12}" font-weight="600" letter-spacing="-.4" fill="currentColor">${known?Math.round(v*100):'—'}</text><rect x="0" y="14" width="18" height="3.2" rx="1.6" fill="currentColor" fill-opacity=".28"/>`+(known&&v>0?`<rect x="0" y="14" width="${f(Math.max(3.2,18*v))}" height="3.2" rx="1.6" fill="${level}"/>`:'');break}
     default:g=ring(6.3,3.2);
   }
   return `<svg class="icon-svg" viewBox="0 0 18 18" width="${size}" height="${size}" aria-hidden="true">${g}</svg>`;
@@ -993,16 +493,37 @@ const ICON_SCALES=[[0.85,'small'],[1,'normal'],[1.15,'large'],[1.25,'xlarge']];
 const ICON_SPACINGS=[[-15,'flush'],[-12,'tight'],[-8,'snug'],[0,'normal'],[4,'airy'],[8,'wide'],[14,'xwide']];
 function iconLayoutRow(kind,options,current,field){
   const buttons=options.map(([v,key])=>`<button class="seg ${Math.abs(current-v)<1e-6?'on':''}" aria-pressed="${Math.abs(current-v)<1e-6}" onclick="send('setMenuBarIconLayout',{${field}:${v}})">${t('bar.layout.'+kind+'.'+key)}</button>`).join('');
-  return `<div class="layout-row" data-layout="${field}"><div class="setting-copy"><strong>${t('bar.layout.'+(field==='scale'?'size':'spacing'))}</strong><small>${t('bar.layout.'+(field==='scale'?'sizeDesc':'spacingDesc'))}</small></div><span class="segmented">${buttons}</span></div>`;
+  return `<div class="sub-row layout-row" data-layout="${field}"><div class="setting-copy"><strong>${t('bar.layout.'+(field==='scale'?'size':'spacing'))}</strong><small>${t('bar.layout.'+(field==='scale'?'sizeDesc':'spacingDesc'))}</small></div><span class="segmented">${buttons}</span></div>`;
 }
 function iconLayoutSettings(p){
   const scale=Number.isFinite(p.menuBarIconScale)?p.menuBarIconScale:1,spacing=Number.isFinite(p.menuBarIconSpacing)?p.menuBarIconSpacing:0;
-  return `<section class="setting" data-group="appearance" style="display:block"><div class="setting-copy"><strong>${t('bar.layout.title')}</strong><small>${t('bar.layout.desc')}</small></div><div class="layout-rows">${iconLayoutRow('size',ICON_SCALES,scale,'scale')}${iconLayoutRow('space',ICON_SPACINGS,spacing,'spacing')}</div></section>`;
+  return `<section class="setting stack" data-group="menubar" data-part="layout"><div class="setting-copy"><strong>${t('bar.layout.title')}</strong><small>${t('bar.layout.desc')}</small></div><div style="display:grid;gap:14px">${iconLayoutRow('size',ICON_SCALES,scale,'scale')}${iconLayoutRow('space',ICON_SPACINGS,spacing,'spacing')}</div></section>`;
 }
 // Popups des widgets : un panneau par widget (défaut) ou un seul popup regroupant tous les widgets activés.
 function widgetPopupModeRow(p){
   const mode=p.widgetPopupMode==='grouped'?'grouped':'separate';
-  return `<div class="wc-popup-mode" style="margin-bottom:14px"><div class="setting-copy" style="margin-bottom:8px"><strong>${t('w.group.title')}</strong><small>${t('w.group.desc')}</small></div><span class="segmented" style="display:inline-flex" role="group" aria-label="${t('w.group.aria')}">${['separate','grouped'].map(m=>`<button class="seg ${mode===m?'on':''}" aria-pressed="${mode===m}" title="${t('w.group.'+m+'Desc')}" onclick="send('setWidgetPopupMode',{mode:'${m}'})">${t('w.group.'+m)}</button>`).join('')}</span><small class="wc-popup-hint" style="display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.45">${t('w.group.'+mode+'Desc')}</small></div>`;
+  return `<div class="sub-row"><div class="setting-copy"><strong>${t('w.group.title')}</strong><small>${t('w.group.'+mode+'Desc')}</small></div><span class="segmented" role="group" aria-label="${t('w.group.aria')}">${['separate','grouped'].map(m=>`<button class="seg ${mode===m?'on':''}" aria-pressed="${mode===m}" title="${t('w.group.'+m+'Desc')}" onclick="send('setWidgetPopupMode',{mode:'${m}'})">${t('w.group.'+m)}</button>`).join('')}</span></div>`;
+}
+// Un geste pour retrouver la disposition d'iStat Menus. Masqué quand elle est déjà en place.
+const CLASSIC_WIDGETS=['cpu','memory','temperature','network'];
+function classicLayoutRow(p){
+  if(p.widgetPopupMode!=='grouped'&&CLASSIC_WIDGETS.every(id=>(p.menuBarWidgets||[]).includes(id)))return '';
+  return `<div class="sub-row"><div class="setting-copy"><strong>${t('bar.classic')}</strong><small>${t('bar.classicDesc')}</small></div><button class="button" onclick="send('applyClassicLayout')">${t('bar.classicApply')}</button></div>`;
+}
+// Familles d'icônes : aperçus dessinés par le natif avec le code de la barre, donc fidèles. Le choix s'applique à
+// tous les widgets ; chacun peut ensuite avoir sa propre forme. L'icône des quotas garde la sienne.
+const BAR_FONTS=['system','condensed','rounded','mono'];
+function iconFamilyRow(p){
+  const config=p.menuBarWidgetConfig||{},shown=p.menuBarWidgets||[],shapes=new Set(shown.map(id=>config[id]?.shape||WIDGET_SHAPES[id]?.[0]));
+  const current=shapes.size===1?[...shapes][0]:'',font=BAR_FONTS.includes(p.menuBarFont)?p.menuBarFont:'system';
+  const cards=(p.iconFamilies||[]).filter(f=>/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(f.src)).map(f=>`<button type="button" class="family${current===f.id?' on':''}" aria-pressed="${current===f.id}" onclick="send('applyIconFamily',{family:'${esc(f.id)}'})"><span class="strip"><img src="${f.src}" alt=""></span>${t('family.'+f.id)}</button>`).join('');
+  return `${cards?`<div class="families" role="group" aria-label="${t('bar.families')}">${cards}</div>`:''}<div class="sub-row"><div class="setting-copy"><strong>${t('bar.font')}</strong><small>${t('bar.fontDesc')}</small></div><span class="segmented" role="group" aria-label="${t('bar.font')}">${BAR_FONTS.map(f=>`<button class="seg ${font===f?'on':''}" aria-pressed="${font===f}" onclick="send('setMenuBarFont',{value:'${f}'})">${t('bar.font.'+f)}</button>`).join('')}</span></div>`;
+}
+// Popup des quotas : quatre niveaux, du plus laconique au plus complet (mêmes niveaux que son pied).
+const QUOTA_LEVELS=[0,1,2,3];
+function quotaDetailRow(p){
+  const level=QUOTA_LEVELS.includes(p.quotaDetail)?p.quotaDetail:2;
+  return `<section class="setting" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('qd.title')}</strong><small>${t('qd.'+level+'.desc')}</small></div><span class="segmented" role="group" aria-label="${t('qd.title')}">${QUOTA_LEVELS.map(l=>`<button class="seg ${l===level?'on':''}" aria-pressed="${l===level}" onclick="send('setQuotaDetail',{level:${l}})">${t('qd.'+l)}</button>`).join('')}</span></section>`;
 }
 // Espacement système des icônes de la barre des menus (réglage macOS : TOUTES les apps, appliqué à la
 // prochaine ouverture de session). Le natif n'écrit que les trois préréglages connus.
@@ -1010,12 +531,14 @@ const SYSTEM_SPACINGS=['normal','snug','tight'];
 function systemSpacingSettings(p){
   const current=SYSTEM_SPACINGS.includes(p.systemMenuBarSpacing)?p.systemMenuBarSpacing:(p.systemMenuBarSpacing==='custom'?'custom':'normal');
   const buttons=SYSTEM_SPACINGS.map(id=>`<button class="seg ${current===id?'on':''}" aria-pressed="${current===id}" onclick="send('setSystemMenuBarSpacing',{preset:'${id}'})">${t('sys.sp.'+id)}</button>`).join('');
-  return `<section class="setting" data-group="appearance" style="display:block"><div class="setting-copy"><strong>${t('sys.sp.title')}</strong><small>${t('sys.sp.desc')}</small></div><div class="layout-rows"><div class="layout-row" data-layout="system-spacing"><span class="segmented wc-shapes">${buttons}</span>${current==='custom'?`<small>${t('sys.sp.custom')}</small>`:''}</div></div><p class="connection-note" role="status">${t('sys.sp.note')}</p></section>`;
+  return `<section class="setting stack" data-group="menubar" data-part="layout"><div class="setting-copy"><strong>${t('sys.sp.title')}</strong><small>${t('sys.sp.desc')}</small></div><div style="display:grid;gap:14px"><div class="sub-row layout-row" data-layout="system-spacing"><span class="segmented">${buttons}</span>${current==='custom'?`<small>${t('sys.sp.custom')}</small>`:''}</div></div><p class="connection-note" role="status">${t('sys.sp.note')}</p></section>`;
 }
 function menuBarSettings(data,p){
-  return `<section class="setting" data-group="appearance" style="display:block"><div class="setting-copy"><strong>${t('bar.title')}</strong><small>${t('bar.desc')}</small></div>${barPreview(data,p)}</section>
-  <section class="setting" data-group="appearance" style="display:block"><div class="setting-copy"><strong>${t('sg.quotas')}</strong><small>${t('bar.quotasDesc')}</small></div><div class="quota-icon-rows">${['openai','claude'].map(pr=>quotaIconRow(data,p,pr)).join('')}</div><div class="quota-icon-actions"><button class="button" onclick="send('previewMenuIcons',{provider:'openai'})">${t('bar.compare',{name:'OpenAI'})}</button><button class="button" onclick="send('previewMenuIcons',{provider:'claude'})">${t('bar.compare',{name:'Claude'})}</button><button class="button" onclick="send('closeMenuIconPreviews')">${t('set.icons.close')}</button></div></section>
-  <section class="setting" data-group="appearance" style="display:block"><div class="setting-copy" style="margin-bottom:10px"><strong>${t('bar.system')}</strong><small>${t('bar.systemDesc')}</small></div>${widgetPopupModeRow(p)}<div class="widget-config">${widgetConfigRows(p)}</div></section>
+  return `<section class="setting stack" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('bar.preview')}</strong><small>${t('bar.desc')}</small></div>${barPreview(data,p)}</section>
+  ${quotaDetailRow(p)}
+  <section class="setting stack" data-group="menubar" data-part="quotas"><div class="setting-copy"><strong>${t('bar.quotas')}</strong><small>${t('bar.quotasDesc')}</small></div><div style="display:grid;gap:16px">${['openai','claude'].map(pr=>quotaIconRow(data,p,pr)).join('')}</div><div class="quota-icon-actions"><button class="button" onclick="send('previewMenuIcons',{provider:'openai'})">${t('bar.compare',{name:'OpenAI'})}</button><button class="button" onclick="send('previewMenuIcons',{provider:'claude'})">${t('bar.compare',{name:'Claude'})}</button><button class="button" onclick="send('closeMenuIconPreviews')">${t('set.icons.close')}</button></div></section>
+  <section class="setting stack" data-group="menubar" data-part="icons"><div class="setting-copy"><strong>${t('bar.system')}</strong><small>${t('bar.systemDesc')}</small></div>${iconFamilyRow(p)}${classicLayoutRow(p)}${widgetPopupModeRow(p)}</section>
+  <section class="setting wc-list" data-group="menubar" data-part="icons">${widgetConfigRows(p)}</section>
   ${iconLayoutSettings(p)}
   ${systemSpacingSettings(p)}`;
 }
@@ -1024,45 +547,50 @@ function menuBarSettings(data,p){
 function updateSettings(p){
   const u=p.updates||{};
   const check=u.available?`<button class="button" onclick="send('checkForUpdates')">${t('set.update.check')}</button>`:`<span class="setting-state">${t('set.update.off')}</span>`;
-  return `<section class="setting" data-group="system"><div class="setting-copy"><strong>${t('set.update.title',{v:esc(u.version||'—')})}</strong><small>${t('set.update.desc')}</small></div>${check}</section>
-  ${u.available?`<section class="setting" data-group="system"><div class="setting-copy"><strong>${t('set.update.auto.title')}</strong><small>${t('set.update.auto.desc')}</small></div><button class="button ${u.automatic?'on':''}" onclick="send('toggleAutoUpdates')">${onOff(u.automatic)}</button></section>`:''}`;
+  return `<section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.update.title',{v:esc(u.version||'—')})}</strong><small>${t('set.update.desc')}</small></div>${check}</section>
+  ${u.available?`<section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.update.auto.title')}</strong><small>${t('set.update.auto.desc')}</small></div>${toggle(u.automatic,'toggleAutoUpdates',t('set.update.auto.title'))}</section>`:''}`;
 }
 function settingsAll(data){const p=data.prefs||{},
-  theme=p.theme||'blueprint',themeSwatches=THEMES.map(th=>`<button class="theme-swatch ${theme===th.id?'on':''}" onclick="send('setTheme',{value:'${th.id}'})"><span class="dot" style="background:${th.blue}"></span><span class="dot" style="background:${th.purple}"></span>${t('theme.'+th.id)}</button>`).join('');return `<div class="toolbar"><h1>${t('set.title')}</h1></div><div class="section-head"><div><h2>${t('set.menubar')}</h2><p>${t('set.menubarSub')}</p></div></div><div class="settings">
-  ${menuBarSettings(data,p)}
-</div><div class="section-head"><div><h2>${t('set.behavior')}</h2><p>${t('set.behaviorSub')}</p></div></div><div class="settings">
-  <section class="setting" data-group="appearance"><div class="setting-copy"><strong>${t('set.theme.title')}</strong><small>${t('set.theme.desc')}</small></div><div class="theme-swatch-grid">${themeSwatches}</div></section>
-  <section class="setting" data-group="appearance"><div class="setting-copy"><strong>${t('set.language.title')}</strong><small>${t('set.language.desc')}</small></div><div class="segmented" style="flex-wrap:wrap">${[['auto',t('set.language.auto')],['fr','Français'],['en','English'],['it','Italiano'],['es','Español']].map(([v,l])=>`<button class="seg ${(p.language||'auto')===v?'on':''}" onclick="send('setLanguage',{value:'${v}'})">${l}</button>`).join('')}</div></section>
-  <section class="setting" data-group="system"><div class="setting-copy"><strong>${t('set.login.title')}</strong><small>${t('set.login.desc')}</small></div><button class="button ${p.launchAtLogin?'on':''}" onclick="send('toggleLaunchAtLogin')">${onOff(p.launchAtLogin)}</button></section>
-  <section class="setting" data-group="shortcuts"><div class="setting-copy"><strong>${t('set.brightness.title')}</strong><small>${t('set.brightness.desc')}${p.brightnessKeys&&!p.accessibilityTrusted?` <strong style="color:var(--amber)">${t('set.brightness.missing')}</strong>`:''}</small></div><button class="button ${p.brightnessKeys?'on':''}" onclick="send('toggleBrightnessKeys')">${onOff(p.brightnessKeys)}</button></section>
-  <section class="setting" data-group="shortcuts"><div class="setting-copy"><strong>${t('set.extraDim.title')}</strong><small>${t('set.extraDim.desc')}</small></div><button class="button ${p.extraDimming?'on':''}" onclick="send('toggleExtraDimming')">${onOff(p.extraDimming)}</button></section>
-  <section class="setting" data-group="shortcuts"><div class="setting-copy"><strong>${t('set.global.title')}</strong><small>${t('set.global.desc')}${p.globalShortcut&&!p.accessibilityTrusted?` <strong style="color:var(--amber)">${t('set.global.missing')}</strong>`:''}</small></div><button class="button ${p.globalShortcut?'on':''}" onclick="send('toggleGlobalShortcut')">${onOff(p.globalShortcut)}</button></section>
+  theme=p.theme||'blueprint',themeSwatches=THEMES.map(th=>`<button class="theme-swatch ${theme===th.id?'on':''}" aria-pressed="${theme===th.id}" onclick="send('setTheme',{value:'${th.id}'})"><span class="chip" style="background:${th.bg}"><i style="background:${th.blue};width:78%"></i><i style="background:${th.purple};width:46%"></i></span>${t('theme.'+th.id)}</button>`).join('');return `  ${menuBarSettings(data,p)}
+  <section class="setting stack" data-group="general" data-part="look"><div class="setting-copy"><strong>${t('set.theme.title')}</strong><small>${t('set.theme.desc')}</small></div><div class="theme-swatch-grid">${themeSwatches}</div></section>
+  <section class="setting" data-group="general" data-part="look"><div class="setting-copy"><strong>${t('set.language.title')}</strong><small>${t('set.language.desc')}</small></div><div class="segmented">${[['auto',t('set.language.auto')],['fr','Français'],['en','English'],['it','Italiano'],['es','Español']].map(([v,l])=>`<button class="seg ${(p.language||'auto')===v?'on':''}" onclick="send('setLanguage',{value:'${v}'})">${l}</button>`).join('')}</div></section>
+  <section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.login.title')}</strong><small>${t('set.login.desc')}</small></div>${toggle(p.launchAtLogin,'toggleLaunchAtLogin',t('set.login.title'))}</section>
+  <section class="setting" data-group="displays"><div class="setting-copy"><strong>${t('set.brightness.title')}</strong><small>${t('set.brightness.desc')}${p.brightnessKeys&&!p.accessibilityTrusted?` <strong style="color:var(--amber)">${t('set.brightness.missing')}</strong>`:''}</small></div>${toggle(p.brightnessKeys,'toggleBrightnessKeys',t('set.brightness.title'))}</section>
+  <section class="setting" data-group="displays"><div class="setting-copy"><strong>${t('set.extraDim.title')}</strong><small>${t('set.extraDim.desc')}</small></div>${toggle(p.extraDimming,'toggleExtraDimming',t('set.extraDim.title'))}</section>
+  <section class="setting" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('set.global.title')}</strong><small>${t('set.global.desc')}${p.globalShortcut&&!p.accessibilityTrusted?` <strong style="color:var(--amber)">${t('set.global.missing')}</strong>`:''}</small></div>${toggle(p.globalShortcut,'toggleGlobalShortcut',t('set.global.title'))}</section>
   ${updateSettings(p)}
-  <section class="setting" data-group="system"><div class="setting-copy"><strong>${t('set.bgmon.title')}</strong><small>${t('set.bgmon.desc')}</small></div><button class="button ${p.monitorInBackground?'on':''}" onclick="send('toggleMonitorInBackground')">${onOff(p.monitorInBackground)}</button></section>
-  <section class="setting" data-group="system"><div class="setting-copy"><strong>${t('set.cadence.title')}</strong><small>${t('set.cadence.desc')}</small></div><div class="segmented">${[1,2,5].map(s=>`<button class="seg ${(p.metricsInterval||1)===s?'on':''}" onclick="send('setMetricsInterval',{value:${s}})">${s} ${t('unit.sec')}</button>`).join('')}</div></section>
-  ${lidModeSettings(data)}
-  ${fanBoostSettings(data)}
-  <section class="setting" data-group="appearance"><div class="setting-copy"><strong>${t('set.hover.title')}</strong><small>${t('set.hover.desc')}</small></div><button class="button ${p.hoverPopover?'on':''}" onclick="send('toggleHoverPopover')">${onOff(p.hoverPopover)}</button></section>
-  <section class="setting" data-group="quotas"><div class="setting-copy"><strong>${t('set.cost.title')}</strong><small>${t('set.cost.desc',{asOf:data.costs?.asOf||'—',fxAsOf:data.costs?.fxAsOf||'—'})}</small></div><span class="setting-state">${data.costs?.scanning?t('set.cost.scanning'):t('set.cost.active')}</span></section>
-  <section class="setting" data-group="quotas"><div class="setting-copy"><strong>${t('set.export.title')}</strong><small>${t('set.export.desc')}</small></div><button class="button" onclick="send('exportHistoryCSV')">${t('set.export.button')}</button></section>
+  <section class="setting" data-group="monitor"><div class="setting-copy"><strong>${t('set.bgmon.title')}</strong><small>${t('set.bgmon.desc')}</small></div>${toggle(p.monitorInBackground,'toggleMonitorInBackground',t('set.bgmon.title'))}</section>
+  <section class="setting" data-group="monitor"><div class="setting-copy"><strong>${t('set.cadence.title')}</strong><small>${t('set.cadence.desc')}</small></div><div class="segmented">${[1,2,5].map(s=>`<button class="seg ${(p.metricsInterval||1)===s?'on':''}" onclick="send('setMetricsInterval',{value:${s}})">${s} ${t('unit.sec')}</button>`).join('')}</div></section>
+  <section class="setting" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('set.hover.title')}</strong><small>${t('set.hover.desc')}</small></div>${toggle(p.hoverPopover,'toggleHoverPopover',t('set.hover.title'))}</section>
   <section class="setting" data-group="alerts"><div class="setting-copy"><strong>${t('set.thresholds.title')}</strong><small>${t('set.thresholds.desc')}</small></div><span class="setting-state ${p.notificationsAuthorized?'ok':''}">${p.notificationsAuthorized?t('set.thresholds.allowed'):t('set.thresholds.denied')}</span></section>
-  <section class="setting" data-group="alerts" style="display:block"><div class="setting-copy" style="margin-bottom:10px"><strong>${t('set.alerts.title')}</strong><small>${t('set.alerts.desc')}</small></div><div class="widget-config">${alertRows(p)}</div></section>
-  <section class="setting" data-group="quotas"><div class="setting-copy"><strong>${t('set.refresh.title')}</strong><small>${t('set.refresh.desc')}</small></div><div class="segmented">${[[30,`30 ${t('unit.sec')}`],[60,`1 ${t('unit.min')}`],[120,`2 ${t('unit.min')}`],[300,`5 ${t('unit.min')}`]].map(([s,label])=>`<button class="seg ${(p.quotaRefreshIntervalSeconds||60)===s?'on':''}" onclick="send('setQuotaRefreshInterval',{value:${s}})">${label}</button>`).join('')}</div><span class="setting-state">${data.backoffCount?t('set.refresh.paused',{n:data.backoffCount}):t('set.refresh.active')}</span></section>
-</div>`}
-let settingsTab='accounts';
-const SETTINGS_GROUPS=['accounts','appearance','quotas','alerts','system','shortcuts'];
-function setSettingsTab(value){if(SETTINGS_GROUPS.includes(value)){settingsTab=value;render();}}
-function settingsView(data,selected=settingsTab){
-  const group=SETTINGS_GROUPS.includes(selected)?selected:SETTINGS_GROUPS[0];
-  let content;
-  if(group==='accounts')content=connectionsView(data);
-  else{
-    const sections=settingsAll(data).match(/<section class="setting"[\s\S]*?<\/section>/g)||[];
-    content=`<div class="settings">${sections.filter(html=>html.includes(`data-group="${group}"`)).join('')}</div>`;
-  }
-  const refresh=group==='accounts'?`<button class="button" ${data.refreshing?'disabled':''} onclick="send('refresh')">${t('ov.refresh')}</button>`:'';
-  const nav=SETTINGS_GROUPS.map(id=>`<button class="${group===id?'on':''}" aria-current="${group===id?'page':'false'}" onclick="setSettingsTab('${id}')">${t('sg.'+id)}</button>`).join('');
-  return `<div class="toolbar"><h1>${t('set.title')}</h1></div>${notificationsNotice(data)}<div class="settings-layout"><nav class="settings-nav" aria-label="${t('set.categories')}">${nav}</nav><div class="settings-pane"><header class="settings-pane-head"><div><h2>${t('sg.'+group)}</h2><p>${t('sg.'+group+'.desc')}</p></div>${refresh}</header>${content}</div></div>`;
+  <section class="setting stack" data-group="alerts"><div class="setting-copy"><strong>${t('set.alerts.title')}</strong><small>${t('set.alerts.desc')}</small></div><div style="display:grid;gap:10px">${alertRows(p)}</div></section>
+  <section class="setting" data-group="accounts"><div class="setting-copy"><strong>${t('set.refresh.title')}</strong><small>${t('set.refresh.desc')}</small></div><div class="segmented">${[[30,`30 ${t('unit.sec')}`],[60,`1 ${t('unit.min')}`],[120,`2 ${t('unit.min')}`],[300,`5 ${t('unit.min')}`]].map(([s,label])=>`<button class="seg ${(p.quotaRefreshIntervalSeconds||60)===s?'on':''}" onclick="send('setQuotaRefreshInterval',{value:${s}})">${label}</button>`).join('')}</div><span class="setting-state">${data.backoffCount?t('set.refresh.paused',{n:data.backoffCount}):t('set.refresh.active')}</span></section>
+`}
+// Options d'un sujet, dans l'ordre de settingsAll ; elles s'affichent sur la page de ce qu'elles règlent.
+function optionsOf(data,group,part=null){
+  return (settingsAll(data).match(/<section class="setting[ "][\s\S]*?<\/section>/g)||[])
+    .filter(html=>html.includes(`data-group="${group}"`)&&(part===null||html.includes(`data-part="${part}"`))).join('');
+}
+const optionsSection=(data,group)=>`${secHead(t('nav.options'))}<div class="sheet">${optionsOf(data,group)}</div>`;
+// Pages de réglages : un panneau par sujet.
+const SETTINGS_PAGES={general:['look','app'],accounts:[],menubar:['bar','quotas','icons','layout'],alerts:[null]};
+function settingsView(data,page='general'){
+  if(!(page in SETTINGS_PAGES))page='general';
+  const content=page==='accounts'?connectionsView(data):SETTINGS_PAGES[page].map(part=>`<div class="sheet">${optionsOf(data,page,part)}</div>`).join('');
+  const refresh=page==='accounts'?`<button class="button" style="margin-left:auto" ${data.refreshing?'disabled':''} onclick="send('refresh')">${data.refreshing?t('ov.refreshing'):t('ov.refresh')}</button>`:'';
+  return `<div class="toolbar"><h1>${t('sg.'+page)}</h1>${refresh}</div><p class="pane-desc">${t('sg.'+page+'.desc')}</p>${page==='alerts'?notificationsNotice(data):''}${content}`;
+}
+// Outils : ce que Status commande sur ce Mac, dans l'ordre du popup.
+function toolsView(data){
+  const tl=data.tools||{},ram=tl.ramClean||{},lock=tl.keyboardLock||{};
+  const line=(title,desc,control)=>`<div class="setting"><div class="setting-copy"><strong>${title}</strong>${desc?`<small>${desc}</small>`:''}</div>${control}</div>`;
+  const button=(action,label,busy)=>`<button class="button" ${busy?'disabled':''} onclick="send('${action}')">${label}</button>`;
+  const ramNote=ram.status==='done'?t('menu.ramDone',{v:I.num(ram.freedBytes/1073741824,1)}):ram.status==='nothing'?t('menu.ramNothing'):t('w.mem.clean.hint');
+  return `<div class="toolbar"><h1>${t('nav.tools')}</h1></div><p class="pane-desc">${t('nav.tools.desc')}</p>
+    <div class="sheet">${line(t('pop.awake'),t('tools.awakeDesc'),toggle(tl.awake?.active,'toggleAwake',t('pop.awake')))}<div id="sleepHolders">${sleepHolders()}</div></div>
+    <div class="sheet">${lidModeSettings(data)}</div>
+    ${tl.lidMode?.fanlessMac?'':`<div class="sheet">${fanBoostSettings(data)}</div>`}
+    <div class="sheet">${line(t('pop.ram'),ramNote,button('cleanRam',ram.status==='running'?t('menu.ramRunning'):t('pop.ram.go'),ram.status==='running'))}${line(t('pop.keys'),t('tools.keysDesc'),button('toggleKeyboardLock',lock.state==='blocked'?t('menu.allowAccess'):lock.state==='locked'?t('pop.keys.unlock'):t('pop.keys.lock')))}</div>`;
 }
 // Ce qui identifie réellement un compte, le numéro ne le disant pas : e-mail côté OpenAI,
 // organisation côté Claude. Vide tant que le compte n'a pas répondu.
@@ -1103,18 +631,15 @@ function accountPanel(account,name,subtitle,primary,secondary,note){
 // frame du glisser (« input » mettrait à jour l'affichage local seulement, sans spammer le natif).
 function displayCard(display){
   const label=t('disp.badge.'+({builtin:'builtin',keyboard:'keyboard'}[display.kind]||'external'));
-  const badge=`<span class="display-badge ${display.kind==='builtin'?'builtin':''}">${label}</span>`;
-  if(!display.available){
-    return `<div class="display-card"><div class="display-head"><span class="display-name">${esc(display.name)}</span>${badge}</div><div class="display-unavailable">${t('disp.unavailable')}</div></div>`;
-  }
+  const name=`<div class="display-name"><strong>${esc(display.name)}</strong><small>${label}</small></div>`;
+  if(!display.available)return `<div class="display-row">${name}<div class="display-unavailable">${t('disp.unavailable')}</div></div>`;
   const value=display.brightness??0;
-  const power=display.kind==='keyboard'?'':`<button class="button ${display.off?'on':''}" onclick="send('toggleDisplayOff',{id:'${display.id}'})">${display.off?t('disp.turnOn'):t('disp.turnOff')}</button>`;
-  return `<div class="display-card"><div class="display-head"><span class="display-name">${esc(display.name)}</span>${badge}</div><div class="brightness-row"><input type="range" class="brightness-slider" min="0" max="100" value="${value}" oninput="this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${display.id}',value:Number(this.value)})"><span class="brightness-value">${I.pct(value)}</span>${power}</div></div>`;
+  const power=display.kind==='keyboard'?'<span></span>':`<button class="button" onclick="send('toggleDisplayOff',{id:'${display.id}'})">${display.off?t('disp.turnOn'):t('disp.turnOff')}</button>`;
+  return `<div class="display-row">${name}<input type="range" class="brightness-slider" min="0" max="100" value="${value}" style="--v:${value}%" aria-label="${esc(display.name)}" oninput="this.style.setProperty('--v',this.value+'%');this.nextElementSibling.textContent=I.pct(+this.value)" onchange="send('setBrightness',{id:'${display.id}',value:Number(this.value)})"><span class="brightness-value">${I.pct(value)}</span>${power}</div>`;
 }
 function displaysView(data){
   const displays=data.displays||[];
-  const cards=displays.length?displays.map(displayCard).join(''):`<div class="quota-empty">${t('disp.none')}</div>`;
-  return `<div class="toolbar"><h1>${t('nav.displays')}</h1></div><div class="section-head"><div><h2>${t('disp.brightness')}</h2><p>${t('disp.brightnessDesc')}</p></div></div><div class="display-grid">${cards}</div>`;
+  return `<div class="toolbar"><h1>${t('nav.displays')}</h1></div><p class="pane-desc">${t('disp.brightnessDesc')}</p><div class="sheet">${displays.length?displays.map(displayCard).join(''):`<div class="quota-empty">${t('disp.none')}</div>`}</div>${optionsSection(data,'displays')}`;
 }
 function connectionsView(data){
   const limit=data.accountLimit||5;
@@ -1122,13 +647,13 @@ function connectionsView(data){
     const accounts=accountsOf(data,provider.id);
     const panels=accounts.map(panel).join('')||`<div class="quota-empty">${t('acct.none',{name:provider.name})}</div>`;
     const full=accounts.length>=limit;
-    const add=`<button class="account-action primary" ${full?'disabled':''} onclick="send('addAccount',{provider:'${provider.id}'})" title="${full?t('conn.maxReached',{n:limit}):t('acct.add')}">${t('acct.add')}</button>`;
+    const add=`<button class="account-action" ${full?'disabled':''} onclick="send('addAccount',{provider:'${provider.id}'})" title="${full?t('conn.maxReached',{n:limit}):t('acct.add')}">${t('acct.add')}</button>`;
     // --provider doit vivre sur le panneau, pas seulement sur le bloc d'un compte : « Ajouter un
     // compte » l'utilise comme fond, et sans lui le bouton s'affichait en texte quasi noir sur
     // fond sombre — présent, mais invisible.
-    return `<article class="connection-panel" style="--provider:${providerColor(provider.id)}"><h3>${provider.name}</h3><p>${note}</p>${panels}<div class="account-add">${add}<small>${accounts.length} / ${limit}</small></div></article>`;
+    return `<article class="sheet" style="--provider:${providerColor(provider.id)}"><div class="sheet-head"><div><h3><i class="dot"></i>${provider.name}</h3><p>${note}</p></div><small class="account-count">${accounts.length} / ${limit}</small>${add}</div>${panels}</article>`;
   };
-  return `<div class="connections">${section(PROVIDERS[0],t('conn.openaiNote'),openAIPanel)}${section(PROVIDERS[1],t('conn.claudeNote'),claudePanel)}${apiConnectionsView(data)}</div>`;
+  return `${section(PROVIDERS[0],t('conn.openaiNote'),openAIPanel)}${section(PROVIDERS[1],t('conn.claudeNote'),claudePanel)}<div class="sheet">${optionsOf(data,'accounts')}</div>${secHead(t('sg.api'))}${apiConnectionsView(data)}`;
 }
 
 // ── Comptes API (Admin API Anthropic / OpenAI) ─────────────────────────────
@@ -1180,12 +705,12 @@ function apiConnectionsView(data){
   const articles=API_PROVIDERS.map(provider=>{
     const accounts=apiAccountsOf(data,provider.id),full=accounts.length>=limit;
     const panels=accounts.map(apiAccountPanel).join('')||`<div class="quota-empty">${t('api.none',{name:provider.name})}</div>`;
-    const add=`<button class="account-action primary" ${full?'disabled':''} onclick="send('addApiAccount',{provider:'${provider.id}'})" title="${full?t('conn.maxReached',{n:limit}):t('api.add')}">${t('api.add')}</button>`;
-    return `<article class="connection-panel ${provider.css}" style="--provider:${provider.id==='openai'?'var(--blue)':'var(--purple)'}"><h3>${provider.name}</h3><p>${t('api.note.'+provider.id)}</p>${panels}<div class="account-add">${add}<small>${accounts.length} / ${limit}</small></div></article>`;
+    const add=`<button class="account-action" ${full?'disabled':''} onclick="send('addApiAccount',{provider:'${provider.id}'})" title="${full?t('conn.maxReached',{n:limit}):t('api.add')}">${t('api.add')}</button>`;
+    return `<article class="sheet" style="--provider:${provider.id==='openai'?'var(--blue)':'var(--purple)'}"><div class="sheet-head"><div><h3><i class="dot"></i>${provider.name}</h3><p>${t('api.note.'+provider.id)}</p></div><small class="account-count">${accounts.length} / ${limit}</small>${add}</div>${panels}</article>`;
   }).join('');
   const seconds=data.prefs?.apiRefreshIntervalSeconds||300;
   const every=`<span class="segmented">${[300,600,900].map(s=>`<button class="seg ${seconds===s?'on':''}" onclick="send('setApiRefreshInterval',{seconds:${s}})">${t('api.every',{n:s/60})}</button>`).join('')}</span>`;
-  return `${articles}<div class="api-foot"><p>${t('api.estimateNote')}</p>${every}</div>`;
+  return `${articles}<div class="sheet"><div class="setting"><div class="setting-copy"><small>${t('api.estimateNote')}</small></div>${every}</div></div>`;
 }
 // Choix du compte affiché par un widget API : « le plus bas » par défaut, comme le popover.
 function apiWidgetAccountRow(id,cfg){
@@ -1195,18 +720,24 @@ function apiWidgetAccountRow(id,cfg){
   const pinned=cfg.accountId||'';
   const options=[`<button class="seg ${!pinned?'on':''}" onclick="send('setApiWidgetAccount',{id:'${id}',accountId:''})">${t('api.widget.lowest')}</button>`]
     .concat(accounts.map(a=>`<button class="seg ${pinned===a.accountId?'on':''}" onclick="send('setApiWidgetAccount',{id:'${id}',accountId:'${a.accountId}'})">${esc(a.label)}</button>`));
-  return `<div class="wc-sub"><span class="wc-sublabel">${t('api.widget.account')}</span><span class="segmented">${options.join('')}</span></div>`;
+  return `<div class="controls" style="padding-bottom:16px"><span class="field-note">${t('api.widget.account')}</span><span class="segmented">${options.join('')}</span></div>`;
+}
+const VIEWS={overview,displays:displaysView,tools:toolsView,...Object.fromEntries(Object.keys(SETTINGS_PAGES).map(id=>[id,data=>settingsView(data,id)]))};
+function showView(){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===currentView));
+  document.querySelectorAll('.nav button').forEach(b=>{const on=b.dataset.view===currentView;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')});
 }
 function render(){
   if(!appData)return;
   // Sélecteur de couleur du système ouvert : on ne remplace pas son champ, on repasse juste après.
   if(colorPickerBusy()){setTimeout(render,1000);return}
   document.documentElement.dataset.theme=appData.prefs?.theme||'blueprint';
-  document.querySelector('#overview').innerHTML=overview(appData);
-  document.querySelector('#displays').innerHTML=displaysView(appData);
-  document.querySelector('#settings').innerHTML=settingsView(appData);
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===currentView));
-  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));
+  const page=VIEWS[currentView],box=document.querySelector('#'+currentView),focused=document.activeElement;
+  // Une durée en cours de saisie ou une liste ouverte n'est pas redessinée sous les doigts.
+  const typing=focused&&/^(INPUT|SELECT)$/.test(focused.tagName)&&focused.type!=='checkbox'&&box?.contains?.(focused);
+  if(page&&box&&!typing)box.innerHTML=page(appData);
+  if(currentView==='monitor')renderMonitor();
+  showView();
   const accounts=appData.accounts||[];
   const errors=accounts.some(a=>a.error);
   const connected=accounts.some(a=>isConnected(a.provider,a));
@@ -1264,10 +795,9 @@ function coreSchematic(cpu){
     return `<i style="height:${Math.max(4,v??0)}%" title="${t('mon.core',{n:i,v:v==null?'—':I.pct(Math.round(v))})}"></i>`};
   const types=cpu.now.coreTypes;
   if(!types)return `<div class="core-bars" title="${t('mon.barPerCore')}">${coreKeys(cpu.now).map(k=>bar(+k.slice(4))).join('')}</div>`;
-  const perf=[],eff=[];
-  for(let i=0;i<types.length;i++)(types[i]==='E'?eff:perf).push(i);
+  const of=letter=>[...types].flatMap((x,i)=>x===letter?[i]:[]),sup=of('S'),perf=of('P'),eff=of('E');
   const group=(label,idx)=>idx.length?`<div><span class="core-group-label">${label} · ${idx.length}</span><div class="core-bars">${idx.map(bar).join('')}</div></div>`:'';
-  return `<div class="core-schematic">${group(t('w.cores.performance'),perf)}${group(t('w.cores.efficiency'),eff)}</div>`;
+  return `<div class="core-schematic">${group(t('pop.cores.super'),sup)}${group(t('w.cores.performance'),perf)}${group(t('w.cores.efficiency'),eff)}</div>`;
 }
 // GPU : le détail expose ce que le matériel donne en plus de la charge globale — les deux étages
 // (rendu, tuilage) et la mémoire réellement en service. Le GPU ne se ventile pas par cœur.
@@ -1292,7 +822,7 @@ function detailBattery(battery){
 }
 function detailNetwork(net){const ifaces=[...new Set(Object.keys(net.now).filter(k=>k.startsWith('rx:')).map(k=>k.slice(3)))].sort();
   return `<div class="detail-rows">${ifaces.map(name=>`<div class="detail-row"><span class="detail-label">${esc(name)}</span><span>↓ ${fmtBytes(net.now['rx:'+name])} · ↑ ${fmtBytes(net.now['tx:'+name])}</span></div>`).join('')||`<div class="metric-empty">${t('mon.noInterface')}</div>`}</div>`}
-function storageSummary(now){return `<div class="storage-summary">${t('mon.storage',{free:fmtSize(now.freeBytes),total:fmtSize(now.totalBytes)})}<br><button class="button" onclick="send('openStorageSettings')">${t('mon.manageStorage')}</button></div>`;}
+function storageSummary(now){return `<div class="storage-summary"><span>${t('mon.storage',{free:fmtSize(now.freeBytes),total:fmtSize(now.totalBytes)})}</span><button class="button" onclick="send('openStorageSettings')">${t('mon.manageStorage')}</button></div>`;}
 function detailDisk(disk){const volumes=Object.keys(disk.now).filter(k=>k.startsWith('vol:')).sort();
   return `<div class="detail-rows">${volumes.map(key=>{const pct=Math.round(disk.now[key]);return `<div class="detail-row"><span class="detail-label">${esc(key.slice(4))}</span><span>${t('mon.used',{v:I.pct(pct)})}</span></div><div class="quota-track" style="--provider:var(--chart-a)"><i style="width:${pct}%"></i></div>`}).join('')}</div>`;}
 const DETAILS={cpu:detailCPU,gpu:detailGPU,network:detailNetwork,disk:detailDisk,battery:detailBattery};
@@ -1344,7 +874,7 @@ function sensorsCard(){
   const n=sensors.now;
   const [tlabel,tclass]=THERMAL_STATE[n.thermalState]||['',''];
   const badge=n.thermalState>0?`<span class="metric-badge ${tclass}">${t('mon.thermal',{v:t('w.temp.'+tlabel)})}</span> `:'';
-  const temp=n.tempC!=null?`<span class="metric-value">${Math.round(n.tempC)}<span class="unit">°C</span></span>`:'<span class="metric-value" style="font-size:14px">—</span>';
+  const temp=n.tempC!=null?`<span class="metric-value">${Math.round(n.tempC)}<span class="unit">°C</span></span>`:'<span class="metric-value text">—</span>';
   const fans=Object.keys(n).filter(k=>k.startsWith('fan')).sort();
   // Détail par famille de capteurs. Les noms matériels Apple Silicon sont opaques (« PMU tdie3 ») :
   // impossible d'étiqueter honnêtement « CPU » ou « GPU », d'où « SoC » / « périphériques ».
@@ -1352,14 +882,14 @@ function sensorsCard(){
   if(n.dieMaxC!=null)rows.push([t('mon.soc',{n:n.dieCount}),t('mon.maxAvg',{max:Math.round(n.dieMaxC),avg:Math.round(n.dieAvgC)})]);
   if(n.deviceMaxC!=null)rows.push([t('mon.devices',{n:n.deviceCount}),t('mon.maxAvg',{max:Math.round(n.deviceMaxC),avg:Math.round(n.deviceAvgC)})]);
 
-  const detailLines=rows.length?`<div class="detail-rows" style="margin-top:8px">${rows.map(([l,v])=>`<div class="detail-row"><span class="detail-label">${l}</span><span>${v}</span></div>`).join('')}</div>`:'';
+  const detailLines=rows.length?`<div class="detail-rows">${rows.map(([l,v])=>`<div class="detail-row"><span class="detail-label">${l}</span><span>${v}</span></div>`).join('')}</div>`:'';
   const chart=n.tempC!=null?metricChart('sensors',[{key:'tempC',color:'var(--chart-a)',label:t('mon.tempShort')}],{percent:true}):'';
   return metricCard('sensors',t('w.sensors'),`<span>${badge}${temp}</span>`,chart+detailLines+fanPanel(fans.map(k=>n[k])));
 }
 function systemCard(){
   const system=famGet('system');if(!system)return '';
   const load=k=>system.now[k]==null?'—':I.num(system.now[k],2);
-  return metricCard('system',t('mon.system'),`<span class="metric-value" style="font-size:14px">${t('mon.up',{v:fmtUptime(system.now.uptimeSec)})}</span>`,
+  return metricCard('system',t('mon.system'),`<span class="metric-value text">${t('mon.up',{v:fmtUptime(system.now.uptimeSec)})}</span>`,
     `<div class="detail-rows"><div class="detail-row"><span class="detail-label">${t('mon.load')}</span><span>${load('load1')} / ${load('load5')} / ${load('load15')}</span></div><div class="detail-row"><span class="detail-label">${t('w.cpu.processes')}</span><span>${system.now.processCount??'—'}</span></div></div>`
     +metricChart('system',[{key:'load1',color:'var(--chart-a)',label:t('mon.load1')}]));
 }
@@ -1373,9 +903,9 @@ function metricCard(familyId,title,valueHTML,body){
 // toutes les 10 s tant que cette vue est ouverte. Status ne lève jamais le blocage lui-même.
 const SLEEP_FIX_COMMAND='sudo pmset -a disablesleep 0';
 let sleepShowAll=false;
-function setSleepShowAll(on){sleepShowAll=on;renderMonitor()}
+function setSleepShowAll(on){sleepShowAll=on;renderSleep()}
+function renderSleep(){const box=document.querySelector('#sleepHolders');if(box)box.innerHTML=sleepHolders()}
 const sleepDur=s=>s==null||s<0?'':s<60?`${Math.floor(s)} ${t('unit.sec')}`:fmtUptime(s);
-const sleepNeedsAttention=sl=>!!sl&&(sl.warning||sl.groups?.length>0);
 function sleepRows(groups){
   return groups.map(g=>{
     const items=g.items.map(i=>`<div class="sleep-item"><b>${t('sleep.type.'+i.type)}</b>${i.label?' · '+esc(i.label):''}</div>`).join('');
@@ -1384,7 +914,7 @@ function sleepRows(groups){
     return `<div class="sleep-row"><span class="sleep-app">${esc(g.name)}${procs}</span><span class="sleep-dur">${dur}</span>${items}</div>`;
   }).join('');
 }
-function sleepSection(){
+function sleepHolders(){
   const sl=appData?.tools?.sleep;if(!sl)return '';
   const groups=sl.groups||[],hidden=sl.hidden||[];
   const warn=sl.warning?`<div class="sleep-warn" role="alert"><b>${t('sleep.warn.title')}</b><p>${t('sleep.warn.body')}</p><code>${SLEEP_FIX_COMMAND}</code></div>`:'';
@@ -1392,12 +922,12 @@ function sleepSection(){
   const badge=groups.length?`<span class="metric-badge warn">${t('sleep.holding',{n:groups.length})}</span>`:'';
   const body=groups.length?`<div class="sleep-rows">${sleepRows(groups)}</div>`:`<div class="sleep-meta">${t('sleep.clear')}</div>`;
   const noise=sleepShowAll&&hidden.length?`<div class="sleep-noise-head">${t('sleep.noiseHead')}</div><div class="sleep-rows">${sleepRows(hidden)}</div>`:'';
-  const toggle=hidden.length?`<button onclick="setSleepShowAll(${!sleepShowAll})">${sleepShowAll?t('sleep.hideNoise'):t('sleep.showAll')}</button>`:'';
+  const toggle=hidden.length?`<button class="button" onclick="setSleepShowAll(${!sleepShowAll})">${sleepShowAll?t('sleep.hideNoise'):t('sleep.showAll')}</button>`:'';
   const foot=setting||toggle?`<div class="sleep-foot"><span>${sleepShowAll||!hidden.length?setting:[setting,t('sleep.noise',{n:hidden.length})].filter(Boolean).join(' · ')}</span>${toggle}</div>`:'';
-  return `<section class="monitor-section"><h2>${t('sleep.title')}</h2><div class="metric-grid"><div class="metric-card metric-card-wide sleep-card">${warn}${badge?`<div>${badge}</div>`:''}${body}${noise}${foot}</div></div></section>`;
+  return `<div class="sleep-card">${warn}${badge?`<div>${badge}</div>`:''}${body}${noise}${foot}</div>`;
 }
 function monitorView(){
-  if(!metricsData?.families?.length)return `<div class="toolbar"><h1>${t('nav.monitor')}</h1></div><div class="metric-empty">${t('mon.firstMeasure')}</div>`;
+  if(!metricsData?.families?.length)return `<div class="toolbar"><h1>${t('nav.monitor')}</h1></div><div class="metric-empty">${t('mon.firstMeasure')}</div>${appData?optionsSection(appData,'monitor'):''}`;
   const cpu=famGet('cpu'),gpu=famGet('gpu'),ram=famGet('ram'),net=famGet('network'),disk=famGet('disk'),sensors=famGet('sensors');
   const pct=v=>v==null?'—':`${Math.round(v)}<span class="unit">%</span>`;
   const cards=[];
@@ -1409,10 +939,10 @@ function monitorView(){
     cards.push(metricCard('ram',t('w.memory'),`<span>${pressureLabel?`<span class="metric-badge ${pressureClass}">${t('mon.pressure',{v:t('mon.pressure.'+pressureLabel)})}</span> `:''}<span class="metric-value">${pct(ram.now.usedPercent)}</span></span>`,
       metricChart('ram',[{key:'usedPercent',color:'var(--chart-a)',label:t('mon.occupied')}],{percent:true})));}
   const batteryHTML=batteryCard();if(batteryHTML)cards.push(batteryHTML);
-  if(net)cards.push(metricCard('network',t('w.network'),`<span class="metric-value" style="font-size:14px">↓ ${fmtBytes(net.now.rxBytesPerSec)} · ↑ ${fmtBytes(net.now.txBytesPerSec)}</span>`,
+  if(net)cards.push(metricCard('network',t('w.network'),`<span class="metric-value text">↓ ${fmtBytes(net.now.rxBytesPerSec)} · ↑ ${fmtBytes(net.now.txBytesPerSec)}</span>`,
     metricChart('network',[{key:'rxBytesPerSec',color:'var(--chart-a)',label:'↓ '+t('mon.rx')},{key:'txBytesPerSec',color:'var(--chart-b)',label:'↑ '+t('mon.tx')}])
     +legend([['var(--chart-a)','↓ '+t('mon.rx')],['var(--chart-b)','↑ '+t('mon.tx')]])));
-  if(disk)cards.push(metricCard('disk',t('w.disk'),`<span><span class="metric-value" style="font-size:14px">R ${fmtBytes(disk.now.readBytesPerSec)} · W ${fmtBytes(disk.now.writeBytesPerSec)}</span> <span class="unit">· ${t('mon.fullAt',{v:disk.now.usedPercent==null?'—':I.pct(Math.round(disk.now.usedPercent))})}</span></span>`,
+  if(disk)cards.push(metricCard('disk',t('w.disk'),`<span><span class="metric-value text">R ${fmtBytes(disk.now.readBytesPerSec)} · W ${fmtBytes(disk.now.writeBytesPerSec)}</span> <span class="unit">· ${t('mon.fullAt',{v:disk.now.usedPercent==null?'—':I.pct(Math.round(disk.now.usedPercent))})}</span></span>`,
     metricChart('disk',[{key:'readBytesPerSec',color:'var(--chart-a)',label:t('w.disk.read')},{key:'writeBytesPerSec',color:'var(--chart-b)',label:t('w.disk.write')}])
     +legend([['var(--chart-a)',t('w.disk.read')],['var(--chart-b)',t('w.disk.write')]])+storageSummary(disk.now)));
   // La batterie a sa propre carte : Capteurs porte la température, l'état thermique et les ventilateurs.
@@ -1422,18 +952,18 @@ function monitorView(){
   const toggle=`<div class="view-toggle">${modes.map(([m,l])=>`<button class="${monitorMode===m?'on':''}" onclick="setMonitorMode('${m}')">${l}</button>`).join('')}</div>`;
   const meta=monitorMode==='day'?t('mon.metaDay'):t('mon.metaLive',{s:interval,m:windowMin});
   const head=`<div class="toolbar"><h1>${t('nav.monitor')}</h1><span class="toolbar-meta">${meta}</span>${toggle}</div>`;
-  const sleep=sleepSection(),urgent=sleepNeedsAttention(appData?.tools?.sleep);
-  if(monitorMode==='table')return head+(urgent?sleep:'')+monitorTable()+(urgent?'':sleep);
-  if(monitorMode==='day')return head+(urgent?sleep:'')+monitorDay()+(urgent?'':sleep);
+  const sleep=appData?.tools?.sleep?.warning?`<aside class="notice"><div><strong>${t('sleep.warn.title')}</strong><p>${t('sleep.warn.body')}</p></div><button class="button" onclick="goToView('tools')">${t('nav.tools')}</button></aside>`:'';
+  const options=appData?optionsSection(appData,'monitor'):'';
+  if(monitorMode==='table')return head+sleep+monitorTable()+options;
+  if(monitorMode==='day')return head+sleep+monitorDay()+options;
   // Regroupement par thème : on cherche « pourquoi ça chauffe / rame », pas une famille au hasard.
   const byId=Object.fromEntries(cards.map(html=>[html.match(/data-family="([^"]+)"/)?.[1],html]));
   const group=(title,html)=>html.filter(Boolean).length?`<section class="monitor-section"><h2>${title}</h2><div class="metric-grid">${html.filter(Boolean).join('')}</div></section>`:'';
-  return head+vitalsStrip()+(urgent?sleep:'')
+  return head+sleep+vitalsStrip()
     +group(t('mon.group.compute'),[byId.cpu&&byId.cpu.replace('class="metric-card ','class="metric-card metric-card-wide '),byId.gpu,byId.ram])
     +group(t('mon.group.thermal'),[sensorsHTML,byId.battery])
     +group(t('mon.group.io'),[byId.network,byId.disk])
-    +(urgent?'':sleep)
-    +group(t('mon.system'),[processesCard(),systemCard()]);
+    +group(t('mon.system'),[processesCard(),systemCard()])+options;
 }
 // Bandeau de tête : l'état de la machine d'un coup d'œil, chaque tuile menant à sa carte.
 function sparkline(values,{min=0,max=null}={}){
@@ -1468,10 +998,8 @@ function fanPanel(rpms){
     return `<div class="fan-meter"><span>${t('w.temp.fanN',{n:i+1})}${fan.mode===1?' · '+t('mon.manual'):''}</span><b>${I.num(Math.round(fan.rpm),0)} ${t('unit.rpm')}</b>${max?`<div class="quota-track" style="--provider:var(--chart-a)"><i style="width:${share}%"></i></div>`:''}</div>`;}).join('');
   const fm=appData?.tools?.fanMode||{},curve=fm.mode==='curve';
   const service=lid.authorized&&f.version===2&&!lid.unconfirmed,stop=f.active||f.restorationPending||f.manualOutsideBoost||curve;
-  const seg=(kind,value,label,on)=>`<button class="seg ${on?'on':''}" onclick="event.stopPropagation();setFanChoice('${kind}',${value});renderMonitor()">${label}</button>`;
-  const controls=!service?'':stop
-    ?`<div class="fan-actions"><strong>${curve?fanCurveLabel(fm,f):f.active?t('mon.fanState',{state:f.verified?t('mon.boost'):t('mon.ramp'),level:(f.percent||100)>=100?t('mon.maxShort'):I.pct(f.percent),n:Math.ceil((f.remainingSeconds||0)/60)}):t('mon.fanManual')}</strong><button class="button" ${lid.busy?'disabled':''} onclick="send('stopFanBoost')">${t('fan.autoApple')}</button></div>`
-    :`<div class="fan-actions"><div class="segmented">${FAN_LEVELS.map(p=>seg('percent',p,p>=100?t('mon.maxCap'):I.pct(p),fanPercent===p)).join('')}</div><div class="segmented">${FAN_DURATIONS.map(m=>seg('minutes',m,m+' '+t('unit.min'),fanMinutes===m)).join('')}</div><button class="button" ${lid.busy?'disabled':''} onclick="startFanBoost()">${t('mon.boost')}</button></div>`;
+  const state=!service?'':stop?`<strong>${curve?fanCurveLabel(fm,f):f.active?t('mon.fanState',{state:f.verified?t('mon.boost'):t('mon.ramp'),level:(f.percent||100)>=100?t('mon.maxShort'):I.pct(f.percent),n:Math.ceil((f.remainingSeconds||0)/60)}):t('mon.fanManual')}</strong>`:'';
+  const controls=`<div class="fan-actions">${state||'<span style="flex:1"></span>'}<button class="button" onclick="goToView('tools')">${t('mon.adjust')}</button></div>`;
   return `<div class="fan-panel">${rows}${controls}</div>`;
 }
 // Les courbes sont muettes au clavier et au lecteur d'écran. Ce tableau dit la même chose en
@@ -1590,18 +1118,20 @@ function mergeMetricsDelta(state,payload){
   delete merged.delta;
   return merged;
 }
+Object.assign(StatusQuotaView.INK,{openai:providerColor('openai'),claude:providerColor('claude')});
 I.onChange(()=>{I.apply();render();renderMonitor()});
 I.apply();
-window.StatusApp={sleep(data){if(!appData)return;appData={...appData,tools:{...appData.tools,sleep:data}};renderMonitor()},update(data){appData=data;render()},patch(part){if(!appData)return;appData={...appData,...part};render()},updateMetrics(data){const m=mergeMetricsDelta(metricsData,data);if(m){metricsData=m;renderMonitor()}}};
+window.StatusApp={sleep(data){if(!appData)return;appData={...appData,tools:{...appData.tools,sleep:data}};renderSleep();renderMonitor()},update(data){appData=data;render()},patch(part){if(!appData)return;appData={...appData,...part};render()},updateMetrics(data){const m=mergeMetricsDelta(metricsData,data);if(m){metricsData=m;renderMonitor()}}};
 // Le basculement d'onglet ne passe pas par render() : celui-ci sort quand les quotas ne sont pas
 // encore arrivés, et le Moniteur — flux indépendant — doit rester joignable même dans ce cas.
 function goToView(view){
-  // Les comptes vivent désormais dans Réglages : les anciens liens « Connexions » y mènent.
-  if(view==='connections'){view='settings';settingsTab='accounts';}
+  // Anciens liens, encore envoyés par le natif ou des boutons.
+  view={connections:'accounts',settings:'general'}[view]||view;
+  if(view!=='monitor'&&!(view in VIEWS))return;
   currentView=view;
-  send('setMonitorVisible',{visible:view==='monitor'});
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===currentView));
-  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));
+  send('setMonitorVisible',{visible:view==='monitor',tools:view==='tools'});
+  showView();
+  document.querySelector('main').scrollTop=0;
   render();renderMonitor();
 }
 // Exposé sur window : le HTML généré porte des attributs onclick, qui ne voient que le global.

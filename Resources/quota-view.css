@@ -1,0 +1,50 @@
+/* Cadran et calendrier des quotas (quota-view.js), communs au popup et à la fenêtre. Couleurs : jetons de
+   popup.css, que dashboard.css redéfinit à partir des siens. */
+/* Tête : le cadran, un arc par compte, et le décompte du compte choisi. */
+.hero{display:grid;grid-template-columns:112px 1fr;gap:14px;align-items:center;margin-bottom:10px}
+.hero>div{min-width:0}
+.hero .dial b{font-size:22px;line-height:22px}.hero .dial b small{font-size:13px}
+.dial svg{overflow:visible}.dial .far{opacity:.42}
+.count b{display:block;white-space:nowrap}
+.count.r-big b{line-height:32px}.count.r-big b small{font-weight:500;color:var(--dim);margin:0 6px 0 2px}
+.who{text-wrap:balance;line-height:17px;margin-top:2px;color:var(--dim)}.who b{font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.note{font-size:11px;line-height:15px;margin-top:3px;color:var(--dim)}
+.note::first-letter{text-transform:uppercase}
+.exhaust,.stale,.fast{color:var(--warn)}.hint{color:var(--green)}
+/* Calendrier : 14 jours, maintenant au milieu ; chaque compte y pose sa fenêtre de 7 jours. */
+.lane{appearance:none;display:block;width:calc(100% + 16px);margin:0 -8px;padding:4px 8px 6px;border:0;border-radius:8px;background:transparent;text-align:left}
+.lane:hover{background:var(--fill)}.lane.on{background:var(--fill)}
+.lane:focus-visible,.tool:focus-visible{outline:1px solid var(--track);outline-offset:-1px}
+.lane-h{display:flex;align-items:baseline;gap:7px;height:19px}
+.lane-h .k{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane-h .fast{font-size:11px;white-space:nowrap}
+.lane-h .when{margin-left:auto}.lane-h .v{min-width:38px;text-align:right;white-space:nowrap}
+.v.warn{color:var(--warn)}.v.crit{color:var(--crit)}
+.when{color:var(--dim);font-size:11px;white-space:nowrap}
+.axis{display:block;position:relative;height:16px}
+.tube{position:absolute;top:4px;height:8px;border-radius:8px;background:var(--track)}
+.tube>i{position:absolute;top:0;bottom:0;right:0;border-radius:inherit}
+.axis::after{content:"";position:absolute;left:calc(50% - 1px);top:0;width:2px;height:16px;border-radius:2px;background:var(--text)}
+.days{position:relative;height:28px;font-size:10px;line-height:13px;color:var(--dim)}
+.days span{position:absolute;top:14px;transform:translateX(-50%)}.days .now{top:0;left:50%;color:var(--text);font-size:11px}.days .today{color:var(--text);font-weight:600}
+/* Détails d'un compte, courbe des 7 jours et tableau des coûts. */
+.spark{width:120px;height:26px;flex:none;overflow:visible}
+.spark .area{fill:color-mix(in srgb,var(--c) 14%,transparent)}.spark .line{fill:none;stroke:var(--c);stroke-width:1.5;vector-effect:non-scaling-stroke}.spark .tip{fill:var(--c)}
+.manual-reset.available,.switch-hint{color:var(--green)}
+.reset-expiries{margin:2px 0 0;padding-left:16px;color:var(--dim)}.reset-expiries li.soon{color:var(--warn)}
+.weekly{padding:16px}
+.wk{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 8px;font-size:11px;color:var(--dim)}
+.wk-y{display:flex;flex-direction:column;justify-content:space-between;text-align:right;line-height:1}
+.wk-svg{display:block;width:100%;height:150px}
+.wk-x{grid-column:2;display:flex;justify-content:space-between}
+.wk-legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11px;color:var(--dim);margin:12px 0 0 42px}
+.wk-leg{display:flex;align-items:center;gap:6px}.wk-leg i{width:12px;height:3px;border-radius:3px}
+.model-table .total td{font-weight:600;padding-top:10px;padding-bottom:10px}.model-table .total td:first-child span{display:inline-flex;align-items:center;gap:9px}
+.model-table .model-row td{color:var(--dim);border-top:0;padding-top:3px;padding-bottom:3px}.model-table .model-row td:first-child{padding-left:33px}
+.model-table .model-row td.num{color:var(--text)}.model-table .unpriced td.num{color:var(--dim)}
+.model-table tbody tr:last-child td{padding-bottom:12px}
+.model-table{width:100%;border-collapse:collapse}
+.model-table :is(th,td){text-align:right;padding:7px 16px;border-top:1px solid var(--line);font-weight:400;white-space:nowrap}
+.model-table th{font-size:11px;line-height:15px;color:var(--dim);border-top:0}
+.model-table :is(th,td):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.model-table .dot{background:var(--provider);box-shadow:none}

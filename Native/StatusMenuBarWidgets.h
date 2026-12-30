@@ -32,6 +32,10 @@ NSString *TMMenuBarWidgetLabel(NSString *widgetId);
 
 #pragma mark - Logique pure (testable)
 
+// Débits réseau en bits (Kb/s) au lieu d'octets (Ko/s), pour l'icône Réseau.
+void TMSetNetworkRatesInBits(BOOL bits);
+NSString *TMFormatBitRate(double bytesPerSec);
+
 // Déplace `item` de `delta` rangs dans `list` (−1 = vers la gauche, +1 = vers la droite).
 // Retourne une nouvelle liste. Inchangée si l'élément est absent, si `delta` est nul, ou si le
 // déplacement sortirait des bornes — un bouton en butée ne doit rien casser.
@@ -76,10 +80,30 @@ NSDictionary *TMWidgetReadout(NSString *widgetId, NSDictionary *snapshot);
 
 // Icône d'un widget à partir de son readout, avec une forme et une couleur choisies.
 //   shape : « bars » | « graph » | « ring » | « pie » | « bar » | « text » | « twoLine » | « battery ».
+//           « glyph », « stack », « tube », « capsule », « column » : familles assorties (TMIconFamilies).
+//           Encre neutre ; le choix de couleur ou une alerte ne teinte que le niveau.
 //           Vide → forme naturelle du widget. Une forme qui ne colle pas à la donnée retombe
 //           dessus aussi (repli gracieux).
 //   colorName : nom de la palette (blue, green, purple, cyan, orange, amber, red, pink, gray) ou
 //           nil/« auto » → template neutre. La sévérité (alerte) prime toujours sur la couleur.
+// Barre des menus claire ou sombre, et la teinte neutre assortie : à demander pendant le dessin.
+BOOL TMDrawingAppearanceIsDark(void);
+NSColor *TMMenuBarNeutralInk(void);
+// Réglages d'un widget passés aux pictogrammes assortis ; ce qui n'est pas l'apparence est conservé.
+NSDictionary *TMMatchedIconStyle(id _Nullable current, NSString *_Nullable family);
+// Niveau de détail du popup des quotas (0 à 3, 2 par défaut) et sa largeur en points.
+NSInteger TMQuotaDetailFromValue(id _Nullable value);
+CGFloat TMQuotaPanelWidth(NSInteger level);
+// Familles de dessins assortis : glyph, stack, tube, capsule, column. Avec le suffixe « Icon », sans texte.
+NSArray<NSString *> *TMIconFamilies(void);
+// PNG (2×, encre blanche) de la famille telle que la barre la dessine, pour les Réglages.
+NSData *_Nullable TMIconFamilyPreview(NSString *family);
+// Police des chiffres de la barre : system, condensed, rounded, mono ; toute autre valeur vaut system.
+NSArray<NSString *> *TMMenuBarFontStyles(void);
+NSString *TMMenuBarFontStyleFromValue(id _Nullable value);
+void TMSetMenuBarFontStyle(id _Nullable style);
+NSFont *TMMenuBarFont(CGFloat size, NSFontWeight weight);
+
 NSImage *TMWidgetImageStyled(NSDictionary *readout, NSString *_Nullable shape, NSString *_Nullable colorName);
 
 // Variante à encre imposée : `inkOrNil` nil ⇒ image template (macOS l'inverse selon le thème).

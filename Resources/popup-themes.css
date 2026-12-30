@@ -1,0 +1,172 @@
+/* Déclinaisons des popups de la barre des menus, une par thème du tableau de bord. La structure est la même
+   partout (popup.css) ; chaque bloc change la matière : fond, cartes, titres, anneaux, barres, boutons.
+   Sans bloc ici, un thème garde l'habillage de base, celui du thème « Modern », qui suit macOS clair/sombre.
+
+   Leviers communs : l'anneau est un SVG (premier cercle = piste, les suivants = valeurs) qu'un masque
+   conique découpe en segments ; les barres sont un SVG qu'un masque linéaire découpe en cellules.
+   Une seule typographie partout : la police système (à chasse fixe pour Phosphore et Circuit). Un thème
+   change la matière et les couleurs, jamais la lisibilité : ni police décorative, ni taille propre. */
+
+/* ═══ Néon — tubes allumés : filets colorés qui rayonnent, chiffres fins et lumineux ═══ */
+html[data-theme="neon"]{color-scheme:dark;--bg:#07040f;--line:rgba(63,176,255,.55);--text:#f8f4ff;--dim:rgba(246,241,255,.68);
+  --track:rgba(255,255,255,.13);--fill:rgba(255,255,255,.07);--hover:rgba(255,255,255,.13);--accent:#3fb0ff;--blue:#3fb0ff;--pink:#ff3d9a;--yellow:#ffc93d;--green:#34f5a8;--orange:#ff3d9a;--warn:#ffa31a;--crit:#ff5468}
+html[data-theme="neon"] body{background:radial-gradient(260px 200px at 12% 0,rgba(255,61,154,.2),transparent 70%),radial-gradient(280px 260px at 100% 100%,rgba(63,176,255,.17),transparent 70%),#07040f fixed}
+html[data-theme="neon"] .p-c,html[data-theme="neon"] summary{--n:63,176,255;border:1.5px solid rgba(var(--n),.72)!important;border-radius:13px;padding:7px 10px;background:rgba(var(--n),.045);box-shadow:0 0 9px -2px rgba(var(--n),.65),inset 0 0 12px -6px rgba(var(--n),.8)}
+html[data-theme="neon"] :is(#w-body,#g-cpu,#g-memory,#g-temperature,#g-network)>.p-c:nth-of-type(3n+2){--n:255,61,154}
+html[data-theme="neon"] :is(#w-body,#g-cpu,#g-memory,#g-temperature,#g-network)>.p-c:nth-of-type(3n){--n:52,245,168}
+html[data-theme="neon"] .p-c.p-f{--n:160,140,210;box-shadow:none}
+html[data-theme="neon"] :is(.p-t>h2,summary){color:rgb(var(--n))}
+html[data-theme="neon"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="neon"] .ring>svg{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 45%,transparent));overflow:visible}
+html[data-theme="neon"] .r-big b,html[data-theme="neon"] .net-h b{text-shadow:0 0 12px rgba(255,255,255,.3)}
+html[data-theme="neon"] .p-bars{filter:drop-shadow(0 0 3px rgba(255,61,154,.5));overflow:visible}
+html[data-theme="neon"] .p-g{border-radius:9px;border-color:rgba(var(--n),.5)}html[data-theme="neon"] .p-g>i{border-radius:9px;box-shadow:0 0 9px var(--accent)}
+html[data-theme="neon"] .p-seg,html[data-theme="neon"] .p-seg>button{border-radius:99px}
+html[data-theme="neon"] .p-seg>button.on,html[data-theme="neon"] .p-b.go{background:rgba(63,176,255,.16);color:#fff;box-shadow:inset 0 0 0 1.5px #3fb0ff,0 0 9px -1px #3fb0ff}
+html[data-theme="neon"] .p-b{border-radius:99px;padding:0 11px}
+html[data-theme="neon"] .dot{box-shadow:0 0 6px currentColor}
+html[data-theme="neon"] #popup{--line:rgba(160,140,210,.26)}html[data-theme="neon"] .sec{--n:63,176,255}
+html[data-theme="neon"] .tube>i{box-shadow:0 0 10px -1px currentColor,0 0 5px rgba(255,255,255,.18)}
+html[data-theme="neon"] .tool.on .ring>svg{filter:drop-shadow(0 0 3px var(--green))}html[data-theme="neon"] .sw.on{box-shadow:0 0 9px -1px var(--green)}
+
+/* ═══ Phosphore — moniteur monochrome : chasse fixe, balayage, équerres, cellules ═══ */
+html[data-theme="phosphore"]{color-scheme:dark;--font:ui-monospace,Menlo,monospace;--bg:#040a06;--line:rgba(89,255,176,.28);--text:#a8ffd6;--dim:#4fc48c;
+  --track:rgba(89,255,176,.17);--fill:rgba(89,255,176,.08);--hover:rgba(89,255,176,.18);--accent:#59ffb0;--blue:#59ffb0;--pink:#bff562;--yellow:#e6f27a;--green:#2fbf7f;--orange:#bff562;--warn:#ffc247;--crit:#ff6b5e}
+html[data-theme="phosphore"] body{font-size:11.5px;background:repeating-linear-gradient(0deg,rgba(0,0,0,.3) 0 1px,transparent 1px 3px),radial-gradient(120% 300px at 50% 0,rgba(60,255,160,.13),transparent 70%),#040a06}
+html[data-theme="phosphore"] .p-c,html[data-theme="phosphore"] summary{border-radius:0;border-color:transparent;position:relative;
+  background:linear-gradient(var(--accent),var(--accent)) 0 0/8px 1px,linear-gradient(var(--accent),var(--accent)) 0 0/1px 8px,linear-gradient(var(--accent),var(--accent)) 100% 100%/8px 1px,linear-gradient(var(--accent),var(--accent)) 100% 100%/1px 8px,rgba(89,255,176,.035);
+  background-repeat:no-repeat;background-origin:border-box;box-shadow:inset 0 0 0 1px rgba(89,255,176,.14)}
+html[data-theme="phosphore"] .p-t>h2{font-size:11.5px}
+html[data-theme="phosphore"] .p-t::before{content:">";color:var(--accent)}
+html[data-theme="phosphore"] .ring>svg{-webkit-mask:repeating-conic-gradient(#000 0 9deg,transparent 9deg 12deg);mask:repeating-conic-gradient(#000 0 9deg,transparent 9deg 12deg)}
+html[data-theme="phosphore"] :is(.core,.p-r) .ring>svg{-webkit-mask:none;mask:none}
+html[data-theme="phosphore"] .p-bars{-webkit-mask:repeating-linear-gradient(0deg,#000 0 3px,transparent 3px 4px);mask:repeating-linear-gradient(0deg,#000 0 3px,transparent 3px 4px)}
+html[data-theme="phosphore"] .p-g{border-radius:0}html[data-theme="phosphore"] .p-g>i{-webkit-mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px);mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px)}
+html[data-theme="phosphore"] :is(.r-big,.net-h) b{text-shadow:0 0 10px rgba(89,255,176,.3)}
+html[data-theme="phosphore"] :is(.dot,.p-seg,.p-seg>button,.p-b,.p-f>button,.tool){border-radius:0}
+html[data-theme="phosphore"] :is(.p-seg>button.on,.p-b.go){background:var(--accent);color:#04120b;font-weight:600}
+html[data-theme="phosphore"] .p-i:not(.x):not(svg){filter:grayscale(1) sepia(1) hue-rotate(95deg) saturate(3.4) brightness(.95)}
+html[data-theme="phosphore"] :is(.tube,.lane,.sw,.sw::after){border-radius:0}html[data-theme="phosphore"] .tube>i{-webkit-mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px);mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px)}
+html[data-theme="phosphore"] .tool .o .ring>svg{-webkit-mask:none;mask:none}
+
+/* ═══ Synthwave — coucher de soleil : filets dégradés, titres inclinés, horizon ═══ */
+html[data-theme="synthwave"]{color-scheme:dark;--bg:#0b0520;--line:rgba(255,113,206,.4);--text:#f8efff;--dim:#bfadE6;
+  --track:rgba(190,150,255,.2);--fill:rgba(190,150,255,.12);--hover:rgba(190,150,255,.22);--accent:#ff72d6;--blue:#3fe6ff;--pink:#ff5fc4;--yellow:#ffd84a;--green:#47f2c4;--orange:#ff72d6;--warn:#ffb347;--crit:#ff4b5f}
+html[data-theme="synthwave"] body{min-height:100vh;background:repeating-linear-gradient(90deg,rgba(255,92,200,.13) 0 1px,transparent 1px 26px) bottom/100% 120px no-repeat,repeating-linear-gradient(0deg,rgba(255,92,200,.13) 0 1px,transparent 1px 15px) bottom/100% 120px no-repeat,radial-gradient(90% 180px at 50% 100%,rgba(255,120,110,.4),rgba(255,92,200,.16) 55%,transparent),radial-gradient(80% 200px at 10% 0,rgba(138,98,255,.36),transparent 70%),linear-gradient(#0d0626,#1c0b42)}
+html[data-theme="synthwave"] .p-c,html[data-theme="synthwave"] summary{border:1px solid transparent;border-radius:10px;padding:7px 9px;background:linear-gradient(rgba(24,10,56,.93),rgba(34,14,72,.9)) padding-box,linear-gradient(120deg,#3fe6ff,#a36bff 45%,#ff5fc4 75%,#ffb347) border-box}
+html[data-theme="synthwave"] .p-t>h2{color:transparent;background:linear-gradient(90deg,#3fe6ff,#ff72d6);-webkit-background-clip:text;background-clip:text}
+html[data-theme="synthwave"] :is(.r-big,.net-h) b{text-shadow:0 0 14px rgba(255,92,200,.3)}
+html[data-theme="synthwave"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="synthwave"] .p-g,html[data-theme="synthwave"] .p-g>i{border-radius:8px}html[data-theme="synthwave"] .p-g{border:0;background:var(--track)}
+html[data-theme="synthwave"] .p-g>i[style*="--accent"]{background:linear-gradient(90deg,#3fe6ff,#ff5fc4)!important}
+html[data-theme="synthwave"] :is(.p-seg>button.on,.p-b.go){background:linear-gradient(90deg,#7b5cff,#ff5fc4);color:#fff}
+html[data-theme="synthwave"] .tube>i{box-shadow:0 0 10px -2px rgba(255,92,200,.8)}
+
+/* ═══ Circuit — circuit imprimé : pastilles de soudure aux angles, LED, cuivre ═══ */
+html[data-theme="circuit"]{color-scheme:dark;--font:ui-monospace,Menlo,monospace;--bg:#041211;--line:rgba(79,227,180,.3);--text:#e3f7f0;--dim:#97bcaf;
+  --track:rgba(79,227,180,.16);--fill:rgba(79,227,180,.09);--hover:rgba(79,227,180,.19);--accent:#4fe3b4;--blue:#4fe3b4;--pink:#ee9a62;--yellow:#ffd23a;--green:#62f08f;--orange:#ee9a62;--warn:#ffd23a;--crit:#ff5a66}
+html[data-theme="circuit"] body{font-size:11.5px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%234fe3b4' stroke-opacity='.16'%3E%3Cpath d='M0 30h38l16 16h54l16-16h56M0 104h24l18 18v58M180 92h-34l-20 20v68M88 0v24l14 14v32'/%3E%3Ccircle cx='102' cy='72' r='3'/%3E%3Ccircle cx='42' cy='122' r='3'/%3E%3C/svg%3E"),#041211}
+html[data-theme="circuit"] .p-c,html[data-theme="circuit"] summary{--s:radial-gradient(circle,#041211 0 1px,#ee9a62 1.2px 2.6px,transparent 2.9px);border-radius:3px;padding:7px 10px;
+  background:var(--s) 1px 1px/7px 7px,var(--s) calc(100% - 1px) 1px/7px 7px,var(--s) 1px calc(100% - 1px)/7px 7px,var(--s) calc(100% - 1px) calc(100% - 1px)/7px 7px,rgba(6,30,27,.92);background-repeat:no-repeat}
+html[data-theme="circuit"] .p-t>h2{font-size:11.5px;color:#ee9a62}
+html[data-theme="circuit"] .p-t::before{content:"";flex:none;align-self:center;width:6px;height:6px;border-radius:50%;background:#62f08f;box-shadow:0 0 6px #62f08f}
+html[data-theme="circuit"] .ring>svg{-webkit-mask:repeating-conic-gradient(#000 0 15deg,transparent 15deg 18deg);mask:repeating-conic-gradient(#000 0 15deg,transparent 15deg 18deg)}
+html[data-theme="circuit"] :is(.core,.p-r) .ring>svg{-webkit-mask:none;mask:none}
+html[data-theme="circuit"] .p-bars{-webkit-mask:repeating-linear-gradient(0deg,#000 0 5px,transparent 5px 6px);mask:repeating-linear-gradient(0deg,#000 0 5px,transparent 5px 6px)}
+html[data-theme="circuit"] .p-g{border-radius:1px}html[data-theme="circuit"] .p-g>i{-webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)}
+html[data-theme="circuit"] :is(.dot,.p-seg,.p-seg>button,.p-b){border-radius:2px}
+html[data-theme="circuit"] :is(.p-seg>button.on,.p-b.go){background:var(--accent);color:#04201a;font-weight:600}
+html[data-theme="circuit"] :is(.tube,.lane){border-radius:2px}html[data-theme="circuit"] .tube>i{-webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)}
+html[data-theme="circuit"] .tool .o .ring>svg{-webkit-mask:none;mask:none}
+
+/* ═══ Holograme — verre irisé : reflets, bords changeants, graisse légère ═══ */
+html[data-theme="holograme"]{color-scheme:dark;--bg:#0a0e26;--line:rgba(255,255,255,.2);--text:#f6f8ff;--dim:rgba(226,232,255,.74);
+  --track:rgba(255,255,255,.15);--fill:rgba(255,255,255,.09);--hover:rgba(255,255,255,.17);--accent:#8fdcff;--blue:#74d7ff;--pink:#ff9fd6;--yellow:#ffe3a1;--green:#72f0cf;--orange:#c6a0ff;--warn:#ffc65c;--crit:#ff7f98}
+html[data-theme="holograme"] body{min-height:100vh;background:radial-gradient(240px 220px at 6% 4%,rgba(72,170,255,.42),transparent 70%),radial-gradient(260px 260px at 104% 34%,rgba(178,112,255,.4),transparent 70%),radial-gradient(300px 240px at 20% 104%,rgba(255,122,192,.32),transparent 70%),linear-gradient(#0c1130,#090d24)}
+html[data-theme="holograme"] .p-c,html[data-theme="holograme"] summary{border:1px solid transparent;border-radius:15px;padding:8px 11px;
+  background:linear-gradient(115deg,rgba(255,255,255,.13),rgba(255,255,255,.03) 42%,rgba(255,255,255,.07)) padding-box,linear-gradient(rgba(20,27,62,.72),rgba(20,27,62,.72)) padding-box,linear-gradient(130deg,rgba(143,220,255,.95),rgba(198,160,255,.55) 35%,rgba(255,255,255,.14) 55%,rgba(255,159,214,.85)) border-box}
+html[data-theme="holograme"] .p-t>h2{color:transparent;background:linear-gradient(90deg,#8fdcff,#c6a0ff 60%,#ff9fd6);-webkit-background-clip:text;background-clip:text}
+html[data-theme="holograme"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="holograme"] .p-g,html[data-theme="holograme"] .p-g>i{border-radius:9px}html[data-theme="holograme"] .p-g{border:0;background:var(--track)}
+html[data-theme="holograme"] .p-g>i[style*="--accent"]{background:linear-gradient(90deg,#74d7ff,#c6a0ff,#ff9fd6)!important}
+html[data-theme="holograme"] :is(.p-seg,.p-seg>button,.p-b){border-radius:99px}
+html[data-theme="holograme"] :is(.p-seg>button.on,.p-b.go){background:rgba(255,255,255,.92);color:#121838;font-weight:600}
+
+/* ═══ Ion — tableau de bord de vaisseau : angle coupé, filet lumineux, graduations ═══ */
+html[data-theme="ion"]{color-scheme:dark;--bg:#03060d;--line:rgba(120,185,255,.26);--text:#eaf5ff;--dim:#8fa7c2;
+  --track:rgba(130,200,255,.17);--fill:rgba(130,200,255,.08);--hover:rgba(130,200,255,.17);--accent:#5bb8ff;--blue:#3da5ff;--pink:#c4e8ff;--yellow:#ffb21f;--green:#46f0c8;--orange:#c4e8ff;--warn:#ffb21f;--crit:#ff4a5c}
+html[data-theme="ion"] body{min-height:100vh;background:linear-gradient(rgba(120,180,255,.045) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,rgba(120,180,255,.045) 1px,transparent 1px) 0 0/24px 24px,radial-gradient(300px 220px at 100% 0,rgba(38,118,255,.32),transparent 70%),linear-gradient(#050a18,#02040a)}
+html[data-theme="ion"] .p-c,html[data-theme="ion"] summary{border-radius:0;padding:7px 10px;background:linear-gradient(90deg,var(--accent),transparent 65%) 0 0/100% 1px no-repeat border-box,linear-gradient(135deg,transparent calc(100% - 7px),var(--accent) calc(100% - 7px) calc(100% - 6px),transparent calc(100% - 6px)) no-repeat,linear-gradient(rgba(16,34,66,.82),rgba(7,14,28,.92));
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+html[data-theme="ion"] .ring circle:first-child{stroke-dasharray:1.5 2.5}
+html[data-theme="ion"] .ring>svg{filter:drop-shadow(0 0 3px rgba(61,165,255,.55));overflow:visible}
+html[data-theme="ion"] :is(.core,.p-r) .ring circle:first-child{stroke-dasharray:none}
+html[data-theme="ion"] .p-g{border:0;border-radius:0;background:repeating-linear-gradient(90deg,var(--track) 0 1px,transparent 1px 6px)}html[data-theme="ion"] .p-g>i{box-shadow:0 0 8px var(--accent),2px 0 0 #fff}
+html[data-theme="ion"] :is(.p-seg,.p-seg>button,.p-b){border-radius:1px}
+html[data-theme="ion"] :is(.p-seg>button.on,.p-b.go){background:rgba(61,165,255,.24);color:#fff;box-shadow:inset 0 -2px 0 var(--accent)}
+html[data-theme="ion"] :is(.tube,.lane){border-radius:0}html[data-theme="ion"] .tube{background:repeating-linear-gradient(90deg,var(--track) 0 1px,transparent 1px 5px),var(--fill)}html[data-theme="ion"] .tube>i{box-shadow:0 0 8px rgba(61,165,255,.6)}
+html[data-theme="ion"] .tool .ring circle:first-child{stroke-dasharray:none}
+
+/* ═══ Blueprint — plan d'ingénieur : quadrillage, cotations, hachures, orange de repère ═══ */
+html[data-theme="blueprint"]{color-scheme:dark;--bg:#08142b;--line:rgba(140,185,255,.42);--text:#e4eefb;--dim:#9bb0cd;
+  --track:rgba(140,185,255,.24);--fill:rgba(140,185,255,.1);--hover:rgba(140,185,255,.2);--accent:#66ccff;--blue:#66ccff;--pink:#ff9a4d;--yellow:#ffc53d;--green:#5fe0b5;--orange:#b7a6ff;--warn:#ffc53d;--crit:#ff6b7c}
+html[data-theme="blueprint"] body{background:linear-gradient(rgba(140,185,255,.12) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(90deg,rgba(140,185,255,.12) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(rgba(140,185,255,.05) 1px,transparent 1px) 0 0/8px 8px,linear-gradient(90deg,rgba(140,185,255,.05) 1px,transparent 1px) 0 0/8px 8px,#08142b}
+html[data-theme="blueprint"] .p-c,html[data-theme="blueprint"] summary{border-radius:0;padding:7px 9px;background:linear-gradient(#ff8a3d,#ff8a3d) 0 0/26px 2px no-repeat border-box,rgba(9,24,52,.88)}
+html[data-theme="blueprint"] .ring circle:first-child{stroke-dasharray:3 3}
+html[data-theme="blueprint"] :is(.core,.p-r) .ring circle:first-child{stroke-dasharray:none}
+html[data-theme="blueprint"] .p-bars{background:repeating-linear-gradient(0deg,transparent 0 17px,rgba(140,185,255,.2) 17px 18px)}
+html[data-theme="blueprint"] .p-g{border-radius:0}html[data-theme="blueprint"] .p-g>i{-webkit-mask:repeating-linear-gradient(115deg,#000 0 3px,rgba(0,0,0,.45) 3px 5px);mask:repeating-linear-gradient(115deg,#000 0 3px,rgba(0,0,0,.45) 3px 5px)}
+html[data-theme="blueprint"] :is(.dot,.p-seg,.p-seg>button,.p-b){border-radius:0}
+html[data-theme="blueprint"] :is(.p-seg>button.on,.p-b.go){background:#ff8a3d;color:#1b0d02;font-weight:600}
+html[data-theme="blueprint"] :is(.tube,.lane){border-radius:0}html[data-theme="blueprint"] .tube>i{-webkit-mask:repeating-linear-gradient(115deg,#000 0 3px,rgba(0,0,0,.5) 3px 5px);mask:repeating-linear-gradient(115deg,#000 0 3px,rgba(0,0,0,.5) 3px 5px)}
+html[data-theme="blueprint"] .tool .ring circle:first-child{stroke-dasharray:none}
+
+/* ═══ Moderne clair — papier blanc : encre, filets légers, beaucoup d'air ═══ */
+html[data-theme="moderne"]{color-scheme:light;--bg:#fafaf9;--line:rgba(11,11,12,.1);--text:#0b0b0c;--dim:#66666c;
+  --track:#e4e4e1;--fill:#f1f1ee;--hover:#e8e8e4;--accent:#0b0b0c;--blue:#5457e5;--pink:#13a3b8;--yellow:#d4700a;--green:#12945c;--orange:#c2410c;--warn:#b04d08;--crit:#c42b2b}
+html[data-theme="moderne"] .p-c,html[data-theme="moderne"] summary{background:#fff;border-radius:9px;padding:8px 11px;box-shadow:0 1px 2px rgba(11,11,12,.04)}
+html[data-theme="moderne"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="moderne"] .p-g{border:0;height:5px;background:var(--track)}
+
+/* ═══ Dark — noir absolu : blanc seul, le rouge réservé aux alertes ═══ */
+html[data-theme="dark"]{color-scheme:dark;--bg:#000;--line:#1c1c1c;--text:#f6f6f6;--dim:#929292;
+  --track:#242424;--fill:#141414;--hover:#222;--accent:#f6f6f6;--blue:#f6f6f6;--pink:#7a7a7a;--yellow:#b4b4b4;--green:#5c5c5c;--orange:#c9c9c9;--warn:#e2685d;--crit:#ff4b3e}
+html[data-theme="dark"] .p-c,html[data-theme="dark"] summary{background:#080808;border-radius:10px;padding:7px 10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}
+html[data-theme="dark"] :is(.p-t>h2,summary){color:#a0a0a0}
+html[data-theme="dark"] .p-g{border:0;height:3px;border-radius:3px;background:var(--track)}
+html[data-theme="dark"] :is(.p-seg>button.on,.p-b.go){background:#f6f6f6;color:#000}
+html[data-theme="dark"] .p-i:not(.x):not(svg){filter:grayscale(1)}
+html[data-theme="dark"] :is(.tool,.sw,.line){--green:#f6f6f6}html[data-theme="dark"] .tube{height:6px;top:5px}html[data-theme="dark"] .sw.on::after{background:#000}
+
+/* ═══ Bento — tuiles crème et une tuile d'encre : gros chiffres, cobalt ═══ */
+html[data-theme="bento"]{color-scheme:light;--bg:#ebe9e2;--line:transparent;--text:#171613;--dim:#5b5850;
+  --track:rgba(23,22,19,.14);--fill:rgba(23,22,19,.07);--hover:rgba(23,22,19,.13);--accent:#2f55ff;--blue:#2f55ff;--pink:#ff7a45;--yellow:#e0a100;--green:#1f9d63;--orange:#ff7a45;--warn:#9a5200;--crit:#c42e1c}
+html[data-theme="bento"] .p{gap:6px}
+html[data-theme="bento"] .p-c,html[data-theme="bento"] summary{border:0;border-radius:15px;padding:9px 12px;background:#fbfaf6}
+html[data-theme="bento"] :is(#w-body>.p-c:first-child,.p-gh+.p-c,#providers>.sec:first-child){color:#fbfaf6;background:#171613;--text:#fbfaf6;--dim:#b9b4a6;--track:rgba(255,255,255,.17);--fill:rgba(255,255,255,.12);--hover:rgba(255,255,255,.2);--line:rgba(255,255,255,.14);--accent:#7d95ff;--blue:#6d88ff;--warn:#ffb84d;--crit:#ff7b6b}
+html[data-theme="bento"] :is(.p-t>h2,summary){color:var(--text)}
+html[data-theme="bento"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="bento"] .p-g{border:0;border-radius:9px;background:var(--track)}html[data-theme="bento"] .p-g>i{border-radius:9px}
+html[data-theme="bento"] :is(.p-seg,.p-seg>button,.p-b){border-radius:99px}
+html[data-theme="bento"] :is(.p-seg>button.on,.p-b.go){background:#171613;color:#fff}
+html[data-theme="bento"] #popup{gap:6px;padding:8px}html[data-theme="bento"] .sec{border:0;border-radius:15px;padding:11px 13px;background:#fbfaf6}
+
+/* ═══ Widget — tuiles de couleur sur fond d'écran, comme les widgets de macOS ═══ */
+html[data-theme="widget"]{color-scheme:dark;--bg:#3a3f97;--line:transparent;--text:#fff;--dim:rgba(255,255,255,.82);
+  --track:rgba(255,255,255,.26);--fill:rgba(255,255,255,.16);--hover:rgba(255,255,255,.28);--accent:#fff;--blue:#fff;--pink:#ffc2a3;--yellow:#ffe38a;--green:#a5f3cf;--orange:#ffc2a3;--warn:#ffd977;--crit:#ffb3ad}
+html[data-theme="widget"] body{min-height:100vh;background:radial-gradient(70% 300px at 8% 0,rgba(255,191,147,.85),transparent 70%),radial-gradient(70% 360px at 100% 10%,rgba(157,139,255,.9),transparent 70%),radial-gradient(90% 320px at 20% 100%,rgba(47,182,201,.9),transparent 70%),linear-gradient(165deg,#4a56c9,#2b2d73)}
+html[data-theme="widget"] .p-c,html[data-theme="widget"] summary{border:0;border-radius:16px;padding:9px 12px;background:linear-gradient(160deg,#2f6fd0,#1f4f9f);box-shadow:0 4px 12px -5px rgba(0,0,0,.45)}
+html[data-theme="widget"] :is(#w-body,#g-cpu,#g-memory,#g-temperature,#g-network)>.p-c:nth-of-type(4n+2){background:linear-gradient(160deg,#148264,#0b5c49)}
+html[data-theme="widget"] :is(#w-body,#g-cpu,#g-memory,#g-temperature,#g-network)>.p-c:nth-of-type(4n+3){background:linear-gradient(160deg,#b9542f,#8d3a1c)}
+html[data-theme="widget"] :is(#w-body,#g-cpu,#g-memory,#g-temperature,#g-network)>.p-c:nth-of-type(4n){background:linear-gradient(160deg,#6d4bb8,#4b2f8a)}
+html[data-theme="widget"] .p-c.p-f{background:rgba(28,28,52,.62)!important}
+html[data-theme="widget"] .ring circle+circle{stroke-linecap:round}
+html[data-theme="widget"] .p-g{border:0;border-radius:9px;background:var(--track)}html[data-theme="widget"] .p-g>i{border-radius:9px}
+html[data-theme="widget"] :is(.p-seg>button.on,.p-b.go){background:#fff;color:#1f3f7f;font-weight:600}
+html[data-theme="widget"] #popup{gap:7px;padding:8px}html[data-theme="widget"] .sec{border:0;border-radius:16px;padding:11px 13px;background:linear-gradient(160deg,#2f6fd0,#1f4f9f);box-shadow:0 4px 12px -5px rgba(0,0,0,.45)}
+html[data-theme="widget"] #providers>.sec+.sec{background:linear-gradient(160deg,#148264,#0b5c49)}html[data-theme="widget"] #toolbox{background:linear-gradient(160deg,#6d4bb8,#4b2f8a)}html[data-theme="widget"] .sec.p-f{background:rgba(28,28,52,.62)}
+
+/* Chasses fixes : segments et outils resserrés pour que leurs libellés tiennent en entier. */
+html:is([data-theme="phosphore"],[data-theme="circuit"]) .p-t>h2{flex:1}
+html:is([data-theme="phosphore"],[data-theme="circuit"]) .tool{font-size:10px;letter-spacing:-.05em}
+html:is([data-theme="phosphore"],[data-theme="circuit"]) .p-seg>button{font-size:10px;padding:0 2px}

@@ -67,6 +67,7 @@ function sandboxFor(htmlFile, language = 'fr') {
   const context = createContext(sandbox);
   runInContext(readFileSync(join(root, 'Resources', 'i18n.js'), 'utf8'), context);
   runInContext(readFileSync(join(root, 'Resources', 'quota-core.js'), 'utf8'), context);
+  runInContext(readFileSync(join(root, 'Resources', 'quota-view.js'), 'utf8'), context);
   runInContext(script, context);
   // Les `const` de haut niveau vivent dans l'environnement lexical du contexte, pas sur l'objet
   // global : on les récupère en évaluant une expression dans ce même contexte.
@@ -74,6 +75,13 @@ function sandboxFor(htmlFile, language = 'fr') {
 }
 
 const dashboard = sandboxFor('dashboard.html');
+// Réglages des icônes : une seule est dépliée à la fois ; les tests les lisent toutes.
+const openRows = (run, prefs) => (prefs.menuBarWidgets || []).map(id => {
+  run(`openWidget=${JSON.stringify(id)}`);
+  const html = run(`widgetConfigRows(${JSON.stringify(prefs)})`);
+  run('openWidget=null');
+  return html.split('<div class="wc-item').find(x => x.startsWith(' open')) || '';
+}).join('');
 const menubar = sandboxFor('menubar.html');
 
 // ── Formatage ───────────────────────────────────────────────────────────────
@@ -121,36 +129,67 @@ checkEqual(menubar('used')(null), null, 'fenêtre absente : null, distinct de 0'
 
 // Popup : ligne batterie compacte sous les tuiles, seulement avec des chiffres réels.
 {
-  const metrics = { innerHTML: '' };
+  const metrics = { innerHTML: '', dataset: {}, contains: () => false, getBoundingClientRect: () => ({ height: 0 }) };
   menubar('document').querySelector = () => metrics;
   menubar('renderMetrics')({ families: [{ id: 'battery', now: { percent: 63, healthPercent: 90, cycleCount: 348, powerWatts: -37.1, temperatureC: 36 } }] });
-  check(/class="mline".*batterie.*63\s%.*santé 90\s%.*348 cycles.*↓ 37,1 W.*36 °C/u.test(metrics.innerHTML), 'popup : charge, santé, cycles, puissance signée et température');
+  check(/batterie.*63\s%.*↓ 37,1 W.*santé.*90\s%.*348 cycles.*36 °C/u.test(metrics.innerHTML), 'popup : charge, santé, cycles, puissance signée et température');
   menubar('renderMetrics')({ families: [{ id: 'battery', now: {} }] });
-  check(!/mline/.test(metrics.innerHTML), 'popup : pas de ligne batterie sans donnée');
+  check(!/batterie/.test(metrics.innerHTML), 'popup : pas de ligne batterie sans donnée');
 }
 
 // ── Cartes du popover (menubar.html) ───────────────────────────────────────
-section('provider — une carte par fournisseur, volume hebdo en tête');
-const openaiHTML = menubar('provider')('openai', 'OpenAI', [{ provider: 'openai', connected: true, label: 'Boulot', windows: [
-  { windowId: 'seven_day', usedPercent: 42, resetsAt: Date.now() / 1000 + 90000 } ] }], 'openai:weekly');
-const claudeHTML = menubar('provider')('claude', 'Claude', [{ provider: 'claude', cookieConfigured: true, orgId: 'org', label: 'Perso', windows: [
-  { windowId: 'seven_day', usedPercent: 81, resetsAt: Date.now() / 1000 + 90000 },
-  { windowId: 'five_hour', usedPercent: 4, resetsAt: Date.now() / 1000 + 9000 },
-  { windowId: 'seven_day_scoped_fable', label: 'Fable', usedPercent: 54, resetsAt: Date.now() / 1000 + 90000 } ] }], 'claude:weekly');
-check(openaiHTML.includes('58<span class="unit">%</span>') && openaiHTML.includes('restant cette semaine'), 'restant hebdo en grand');
-check(claudeHTML.includes('19<span class="unit">%</span>') && claudeHTML.includes('class="value warning"'), 'Claude : semaine entamée signalée');
-check(claudeHTML.includes('session-row') && plain(claudeHTML).includes('96 %'), 'la fenêtre 5 h reste en ligne compacte');
-check(!claudeHTML.includes('Fable') && !claudeHTML.includes('54'), 'aucune jauge Fable');
-check(!openaiHTML.includes('session-row'), 'pas de ligne 5 h côté OpenAI');
-check(!claudeHTML.match(/réinitialisation hebdo|Prévision|épuisé/), 'ni prévision ni historique de reset');
+section('accountsView — cadran, calendrier et compte choisi');
+{
+  const now = Date.now() / 1000, day = 86400;
+  const week = (used, days, more = {}) => ({ windowId: 'seven_day', durationMinutes: 10080, label: '7 jours', usedPercent: used, resetsAt: now + days * day, ...more });
+  const claude = (id, label, windows, more = {}) => ({ accountId: id, provider: 'claude', claudeSource: 'web', connected: true, liveSource: true, label, windows, ...more });
+  const boulot = { accountId: 'O', provider: 'openai', connected: true, liveSource: true, label: 'Boulot', windows: [week(42, 6)] };
+  const perso = claude('P', 'Perso', [week(81, 2),
+    { windowId: 'five_hour', durationMinutes: 300, usedPercent: 4, resetsAt: now + 9000 },
+    { windowId: 'seven_day_scoped_fable', label: 'Fable', usedPercent: 54, resetsAt: now + 90000 }]);
+  const view = (accounts, pick = null, metric = () => null) => { menubar(`chosenAccount=${JSON.stringify(pick)}`); return menubar('accountsView')(accounts, metric); };
+  const order = html => [...html.matchAll(/<span class="k app" title="([^"]*)"/g)].map(m => m[1]);
 
-section('switchLine — bascule conseillée sur la carte du compte');
-menubar("lastData={switchSuggestions:{A:{accountId:'B',label:'Pro <2>',usedPercent:12}}}");
-const suggested = menubar('provider')('claude', 'Claude', [{ accountId: 'A', provider: 'claude', connected: true, claudeSource: 'web', label: 'Pro 1', windows: [
-  { windowId: 'seven_day', usedPercent: 91, resetsAt: Date.now() / 1000 + 90000 } ] }], 'claude:weekly');
-check(plain(suggested).includes('Bascule conseillée : Pro &lt;2&gt;, 12 % utilisés'), 'libellé et pourcentage du compte conseillé, échappés');
-check(!claudeHTML.includes('switch-hint'), 'aucune suggestion sans entrée native');
-menubar('lastData=null');
+  const both = view([boulot, perso]);
+  checkEqual(order(both), ['Perso', 'Boulot'], 'calendrier : le prochain à se renouveler d’abord');
+  check(both.includes('19<small>%</small>') && both.includes('class="value warn"') && both.includes('stroke:var(--warn)'), 'tête : le prochain renouvellement, semaine entamée signalée');
+  check(plain(both).includes('Perso</b> se renouvelle'), 'tête : le compte et son renouvellement sont nommés');
+  check(both.includes('p-r session') && plain(both).includes('96 %'), 'compte choisi : sa fenêtre 5 h en ligne compacte');
+  check(!both.includes('Fable') && !plain(both).includes('54 %') && !plain(both).includes('46 %'), 'aucune jauge Fable');
+  check(!both.match(/réinitialisation hebdo|Prévision|épuisé/), 'ni prévision ni historique de reset');
+  checkEqual((both.match(/class="pace"/g) || []).length, 1, 'cadran : le repère de rythme du seul compte choisi');
+  checkEqual((both.match(/class="far"/g) || []).length, 2, 'cadran : l’autre compte en retrait');
+  const other = view([boulot, perso], 'O');
+  check(other.includes('58<small>%</small>') && !other.includes('p-r session'), 'un clic sur Boulot : son restant, pas de fenêtre 5 h');
+  check(/class="lane on" aria-pressed="true"[^>]*data-id="O"/.test(other), 'ligne du compte choisi marquée');
+  check(view([boulot, perso], 'disparu').includes('19<small>%</small>'), 'compte choisi supprimé : retour au prochain renouvellement');
+
+  // Position sur le calendrier : 14 jours, maintenant à 50 % ; une semaine en occupe la moitié.
+  const tube = html => { const m = /class="tube" style="left:([\d.]+)%;width:([\d.]+)%"/.exec(html); return m && [Math.round(+m[1]), Math.round(+m[2])]; };
+  checkEqual(tube(view([claude('A', 'A', [week(50, 3.5)])])), [25, 50], 'mi-parcours : la fenêtre est centrée sur maintenant');
+  checkEqual(tube(view([claude('A', 'A', [week(50, 7)])])), [50, 50], 'fenêtre neuve : elle commence maintenant');
+  check(tube(view([claude('A', 'A', [week(50, 9)])]))[0] + tube(view([claude('A', 'A', [week(50, 9)])]))[1] <= 100, 'échéance au-delà de l’axe : bornée');
+  const calm = view([claude('A', 'A', [week(20, 3.5)])]), fast = view([claude('A', 'A', [week(80, 3.5)])]);
+  check(plain(calm).includes('30 pts de marge') && !calm.includes('trop vite'), 'moins consommé que le temps écoulé : marge');
+  check(plain(fast).includes('30 pts trop vite') && fast.includes('class="fast"'), 'plus consommé que le temps écoulé : signalé');
+  check(view([claude('A', 'A', [week(80, 3.5, { exhaustAt: now + day })])]).includes('À sec vers'), 'épuisement prévu affiché en tête');
+
+  check((view(['A', 'B', 'C', 'D'].map((x, i) => claude(x, x, [week(10, i + 1)]))).split('class="lane')[0].match(/<circle/g) || []).length === 3, 'plus de trois comptes : le cadran ne garde que le compte choisi');
+  const off = view([claude('A', 'Seul', [], { connected: false })]);
+  check(off.includes("'connectClaudeWeb'") && off.includes('Non connecté') === false && plain(off).includes('non connecté') && !off.includes('role="meter"'), 'compte déconnecté : connexion proposée, aucune jauge');
+  check(off.includes("send('addAccount',{provider:'openai'})"), 'fournisseur sans compte : ajout proposé');
+  const none = view([]);
+  check(none.includes("{provider:'openai'}") && none.includes("{provider:'claude'}") && !none.includes('lane'), 'aucun compte : les deux ajouts, rien d’autre');
+  const evil = view([claude("x');alert(1)//", '<img src=x>', [week(10, 2)])]);
+  check(!evil.includes('<img') && !/on\w+="[^"]*alert/.test(evil), 'libellé et identifiant échappés, jamais dans un gestionnaire');
+  check(!/NaN|undefined/.test(both + other + off + none + fast), 'aucune valeur parasite');
+
+  section('switchLine — bascule conseillée pour le compte choisi');
+  menubar("lastData={switchSuggestions:{A:{accountId:'B',label:'Pro <2>',usedPercent:12}}}");
+  check(plain(view([claude('A', 'Pro 1', [week(91, 2)])])).includes('Bascule conseillée : Pro &lt;2&gt;, 12 % utilisés'), 'libellé et pourcentage du compte conseillé, échappés');
+  menubar('lastData=null');
+  check(!both.includes('switch-hint'), 'aucune suggestion sans entrée native');
+}
 
 // ── Coût par modèle (dashboard) ─────────────────────────────────────────────
 section('fmtTokens — volumes de tokens, toujours en millions');
@@ -201,67 +240,91 @@ const wsnap = { families: [
 widget('metrics = ' + JSON.stringify(wsnap));
 const noJunk = h => !/NaN|undefined/.test(h) && !/>null</.test(h);
 
-const wCPU = widget('renderCPU()');
+const wpanel = {
+  perf: { effGHz: 2.6, perfGHz: 4.46, superGHz: 4.5, gpuGHz: 0.5, gpuMaxGHz: 1.735, gpuW: 0.441, totalW: 37.6, cpuC: 88, gpuC: 67 },
+  temps: [{ kind: 'perf', n: 1, c: 81 }, { kind: 'super', n: 1, c: 94 }, { kind: 'ssd', n: 1, c: 62 }, { kind: 'inconnu', n: 1, c: 50 }],
+  fans: [{ rpm: 1455, percent: 12 }],
+  cpuProcs: Array.from({ length: 14 }, (_, i) => ({ name: `App ${i + 1}`, path: i ? '' : '/Applications/Safari.app', value: 20 - i })),
+  memProcs: Array.from({ length: 14 }, (_, i) => ({ name: `Mem ${i + 1}`, path: '', value: (9 - i * 0.5) * 1073741824 })),
+  gpuProcs: [{ name: 'WindowServer', path: '', value: 14.9 }],
+  netProcs: [{ name: 'Claude <x>', path: '', rx: 34816, tx: 118784 }],
+  net: { primary: { id: 'en1', name: 'Wi-Fi', kind: 'wifi' }, vpns: [{ name: 'Tailscale', seconds: 49560 }], ips: ['192.168.1.2', 'fd00::2'], publicIPs: ['203.0.113.7'], country: 'FR' } };
+const setPanel = v => { widget('panel = ' + JSON.stringify(v)); widget('icons = {"/Applications/Safari.app":"data:image/png;base64,AA"}'); };
+setPanel(wpanel);
+
+const wCPU = plain(widget('renderCPU()'));
 check(noJunk(wCPU), 'CPU : aucun NaN/undefined/null');
 check(/utilisateur/.test(wCPU) && /système/.test(wCPU), 'CPU : découpe utilisateur/système présente');
-check(/<b>2,66<\/b>/.test(wCPU) && /<b>3,16<\/b>/.test(wCPU) && /<b>3,68<\/b>/.test(wCPU), 'CPU : charge moyenne (1, 5, 15 min) en décimales françaises');
-check(wCPU.indexOf('Gros CPU') > -1 && wCPU.indexOf('Gros CPU') < wCPU.indexOf('Grosse RAM'),
-  'CPU : liste des processus triée par CPU (le plus gros d’abord)');
+check(wCPU.includes('4,5 GHz, 88 °'), 'CPU : fréquence la plus haute et température moyenne en tête');
+check(/2,66/.test(wCPU) && /3,16/.test(wCPU) && /3,68/.test(wCPU), 'CPU : charge moyenne (1, 5, 15 min) en décimales françaises');
+check(wCPU.indexOf('App 1<') > -1 && wCPU.indexOf('App 1<') < wCPU.indexOf('App 2<'), 'CPU : apps dans l’ordre du natif');
+check(/<img class="p-i" src="data:image/.test(wCPU) && /class="p-i x"/.test(wCPU), 'CPU : icône de l’app, ou icône générique pour un exécutable nu');
+check(/WindowServer/.test(wCPU), 'CPU : la carte GPU et ses apps suivent, comme dans iStat');
 
-const wMem = widget('renderMemory()');
+const wMem = plain(widget('renderMemory()'));
 check(noJunk(wMem), 'Mémoire : aucun NaN/undefined/null');
-check(/App/.test(wMem) && /Compr\./.test(wMem) && /Cache/.test(wMem), 'Mémoire : répartition app/compressée/cache');
-check(/13,4 Go/.test(wMem), 'Mémoire : octets en Go français (App 13,4 Go)');
-check(wMem.indexOf('Grosse RAM') > -1 && wMem.indexOf('Grosse RAM') < wMem.indexOf('Gros CPU'),
-  'Mémoire : liste des processus triée par RAM');
+check(/App</.test(wMem) && /Résidente/.test(wMem) && /Compressée/.test(wMem) && /Disponible/.test(wMem), 'Mémoire : App, résidente, compressée, disponible');
+check(/13,4 <small class="u">Go/.test(wMem) && /12,5 <small class="u">Go/.test(wMem), 'Mémoire : octets en Go français, disponible = total − utilisée');
+check(/65<small>%/.test(wMem), 'Mémoire : l’anneau additionne ses trois segments (25,2 / 38,7 Go)');
+check(/Mem 1</.test(wMem), 'Mémoire : apps par mémoire occupée');
+check(/1,5 <small class="u">Go<\/small>\/2,0/.test(wMem), 'Mémoire : fichier d’échange utilisé / total');
 
-const wNet = widget('renderNetwork()');
+const wNet = plain(widget('renderNetwork()'));
 check(noJunk(wNet), 'Réseau : aucun NaN/undefined/null');
-check(/Session/.test(wNet) && /4,2 Mo/.test(wNet), 'Réseau : totaux de session cumulés');
+check(/Session/.test(wNet) && /4,2 <small class="u">Mo/.test(wNet), 'Réseau : totaux de session cumulés');
+check(/Wi-Fi/.test(wNet) && /Tailscale/.test(wNet) && /13 h 46/.test(wNet), 'Réseau : connexion principale, VPN et sa durée');
+check(/203\.0\.113\.7/.test(wNet) && /192\.168\.1\.2/.test(wNet) && wNet.includes('🇫🇷'), 'Réseau : adresses publiques (avec pays) et locales');
+check(/Claude &lt;x&gt;/.test(wNet) && !/Claude <x>/.test(wNet), 'Réseau : nom d’app échappé');
 // Les tunnels VPN inactifs (utun*, souvent 6 ou plus) noyaient la seule interface qui transmet.
+widget('metrics.prefs.detail={network:2};widgetId="network"');
 widget('Object.assign(metrics.families.find(f=>f.id==="network").now,' +
   '{"rx:utun0":0,"tx:utun0":0,"rx:utun1":0,"tx:utun1":0,"rx:awdl0":0,"tx:awdl0":0})');
 const wNetIdle = widget('renderNetwork()');
 check(!/utun0/.test(wNetIdle) && !/awdl0/.test(wNetIdle), 'Réseau : interfaces sans trafic masquées');
 check(/en0/.test(wNetIdle), 'Réseau : l’interface active reste listée');
 check(/\+ 3 inactives/.test(wNetIdle), 'Réseau : le nombre d’interfaces masquées est annoncé');
-widget('metrics = ' + JSON.stringify(wsnap));
+widget('metrics = ' + JSON.stringify(wsnap)); widget('widgetId = null');
 
-const wSens = widget('renderTemperature()');
+const wSens = plain(widget('renderTemperature()'));
 check(noJunk(wSens), 'Capteurs : aucun NaN/undefined/null');
 check(/3.184 tr\/min/.test(wSens) && /3.188 tr\/min/.test(wSens), 'Capteurs : les deux ventilateurs');
+check(wSens.indexOf('SSD interne') < wSens.indexOf('Super cœur 1') && wSens.indexOf('Super cœur 1') < wSens.indexOf('Cœur performant 1'), 'Capteurs : sondes nommées, dans l’ordre d’iStat');
+check(!/inconnu/.test(wSens), 'Capteurs : une sonde de type inconnu est ignorée');
+check(/441 mW/.test(wSens) && /37,6 W/.test(wSens) && !/Neural/.test(wSens), 'Capteurs : puissances mesurées seulement');
+check(/4,46 GHz/.test(wSens) && /12<small>%/.test(wSens), 'Capteurs : fréquences et ventilateurs en %');
+setPanel({});
+const wSensBare = plain(widget('renderTemperature()'));
+check(noJunk(wSensBare) && !/GHz/.test(wSensBare) && !/Super cœur/.test(wSensBare), 'Capteurs : puce inconnue, ni sonde ni fréquence inventée');
+check(/Mesure en cours/.test(widget('renderCPU()')), 'CPU : « mesure en cours » avant le premier relevé des apps');
+setPanel(wpanel);
 
 const wBat = widget('renderBattery()');
 check(noJunk(wBat), 'Batterie : aucun NaN/undefined/null');
-check(/91 %/.test(plain(wBat)) && /218/.test(wBat) && /13,10 V/.test(wBat), 'Batterie : santé, cycles, tension française');
+check(/91<small>%/.test(wBat) && /218/.test(wBat) && /13,10 V/.test(wBat), 'Batterie : santé, cycles, tension française');
 
 const wDisk = widget('renderDisk()');
 check(noJunk(wDisk), 'Disque : aucun NaN/undefined/null');
-check(/Macintosh HD/.test(wDisk) && /92 \/ 926 Go/.test(wDisk), 'Disque : volume nommé, espace libre / total');
-// Unités différentes : l'unité du libre ne doit pas être omise, sinon « 800 / 1,2 To » se lirait
-// 800 To. Volume de 1,2 To dont 800 Mo libres.
-widget('metrics.families.find(f=>f.id==="disk").now["volTotal:/"] = 1319413953331');
-widget('metrics.families.find(f=>f.id==="disk").now["volFree:/"] = 838860800');
-check(/800 Mo \/ 1,2 To/.test(widget('renderDisk()')), 'Disque : unités distinctes toutes deux affichées');
-widget('metrics = ' + JSON.stringify(wsnap));
+check(/Macintosh HD/.test(wDisk) && /92 Go libres/.test(wDisk), 'Disque : volume nommé, espace libre');
 
-const wGPU = widget('renderGPU()');
+const wGPU = plain(widget('renderGPU()'));
 check(noJunk(wGPU), 'GPU : aucun NaN/undefined/null');
-check(!/Processus/.test(wGPU), 'GPU : pas de liste de processus (charge GPU par process non mesurable)');
+check(/WindowServer/.test(wGPU) && /14,9<small/.test(wGPU), 'GPU : part de chaque app');
 
 // Sections activables : prefs.panels[widgetId][section]===false masque la section.
 const gated = JSON.parse(JSON.stringify(wsnap));
-gated.prefs.panels = { cpu: { processes: false, load: false }, memory: { breakdown: false } };
+gated.prefs.panels = { cpu: { processes: false, load: false }, memory: { breakdown: false }, network: { publicip: false } };
 widget('metrics = ' + JSON.stringify(gated));
 widget('widgetId = "cpu"');  // les renderers lisent la variable de module widgetId (posée par show())
 const gCPU = widget('renderCPU()');
-check(!/Processus · CPU/.test(gCPU), 'CPU : section processus masquée quand désactivée');
-check(!/charge moy\./.test(gCPU), 'CPU : section charge masquée quand désactivée');
+check(!/data-s="processes"/.test(gCPU), 'CPU : section processus masquée quand désactivée');
+check(!/Charge moyenne/.test(gCPU), 'CPU : section charge masquée quand désactivée');
 check(/utilisateur/.test(gCPU), 'CPU : les sections non désactivées restent (user/système)');
 widget('widgetId = "memory"');
 const gMem = widget('renderMemory()');
 check(!/Résidente/.test(gMem), 'Mémoire : répartition masquée quand désactivée');
-check(/Processus · mémoire/.test(gMem), 'Mémoire : section processus conservée (non désactivée)');
+check(/data-s="processes"/.test(gMem), 'Mémoire : section processus conservée (non désactivée)');
+widget('widgetId = "network"');
+check(!/203\.0\.113\.7/.test(widget('renderNetwork()')), 'Réseau : IP publique masquée quand désactivée');
 widget('metrics = ' + JSON.stringify(wsnap)); widget('widgetId = null');  // restaure
 
 // ── Hauteur du panneau (widget.html) ────────────────────────────────────────
@@ -326,31 +389,28 @@ function renderAt(id, lv, { snap = richSnap, panels } = {}) {
 }
 const count = (html, re) => (html.match(re) || []).length;
 
-// Défaut = Détaillé ; valeurs hors bornes ramenées au défaut ; sélecteur à 3 segments, un seul actif.
+// Défaut = Détaillé ; valeurs hors bornes ramenées au défaut ; le sélecteur vit dans les options du pied.
 for (const id of Object.keys(RENDER)) {
   const def = renderAt(id, null);
   checkEqual(widget('level()'), 1, `${id} : niveau par défaut = Détaillé`);
-  // Seuls les segments du niveau (setDetail) comptent : le panneau Température a aussi ses commandes de ventilateurs.
-  check(count(def, /<button type="button"[^>]*setDetail\(/g) === 3, `${id} : sélecteur à 3 segments`);
-  check(count(def, /aria-pressed="true"[^>]*setDetail\(/g) === 1 && /class="on" aria-pressed="true" title="[^"]*" onmousedown="setDetail\(1\)"/.test(def),
-    `${id} : le segment « Détaillé » est marqué actif par défaut`);
-  check(/title="Résumé[^"]*"/.test(def) && /title="Hyper détaillé[^"]*"/.test(def), `${id} : infobulles complètes`);
+  check(!/setDetail\(/.test(def), `${id} : pas de sélecteur au milieu des cartes`);
   for (const bad of [7, -1, 1.5]) { renderAt(id, bad); checkEqual(widget('level()'), 1, `${id} : niveau ${bad} hors bornes → défaut`); }
-  for (const lv of [0, 2]) {
-    const html = renderAt(id, lv);
-    check(new RegExp(`class="on" aria-pressed="true"[^>]*setDetail\\(${lv}\\)`).test(html), `${id} : segment ${lv} actif quand choisi`);
-  }
 }
+renderAt('cpu', 2);
+check(!/setDetail\(/.test(widget('footer()')) && count(widget('footer()'), /openPanelApp/g) === 4 && /openDashboard/.test(widget('footer()')), 'pied : quatre apps, Status et options ; niveaux repliés');
+widget('optionsOpen = true');
+check(count(widget('footer()'), /setDetail\(/g) === 3 && /class="on" aria-pressed="true"[^>]*setDetail\(2\)/.test(widget('footer()')), 'options ouvertes : trois niveaux, l’actif est marqué');
+widget('optionsOpen = false');
 
 // Visibilité des sections par niveau : [motif, niveau minimal].
 const GATES = {
-  cpu: [[/w-cores/, 1], [/w-tile span2/, 1], [/Processus · CPU/, 1], [/w-mam/, 2], [/w-ticks/, 2], [/<em>96<\/em>/, 2], [/w-facts/, 0]],
-  memory: [[/w-split/, 1], [/w-tiles/, 1], [/Processus · mémoire/, 1], [/w-mam/, 2], [/>Système</, 2], [/w-pg/, 0]],
-  gpu: [[/w-bt/, 1], [/w-mam/, 2], [/w-f1/, 0]],
-  network: [[/class="w-if"/, 1], [/Session/, 1], [/w-mam/, 2], [/w-dual/, 0]],
-  temperature: [[/tr\/min/, 1], [/>SoC</, 1], [/capteurs SoC/, 2], [/w-mam/, 2], [/état thermique/, 0]],
-  battery: [[/w-tiles/, 1], [/tension/i, 1], [/pleine charge/, 2], [/w-mam/, 2], [/en charge/, 0]],
-  disk: [[/Volumes/, 1], [/class="w-vol"/, 1], [/utilisé/, 2], [/w-mam/, 2], [/lecture/, 0]],
+  cpu: [[/data-s="split"/, 0], [/data-s="cores"/, 1], [/data-s="processes"/, 1], [/data-s="gpu"/, 1], [/data-s="load"/, 1], [/class="stat"/, 2]],
+  memory: [[/r-big/, 0], [/data-s="breakdown"/, 1], [/data-s="processes"/, 1], [/cleanRam/, 1], [/cache de fichiers/, 2], [/class="stat"/, 2]],
+  gpu: [[/r-sm/, 0], [/data-s="processes"/, 1], [/data-s="stages"/, 1], [/class="stat"/, 2]],
+  network: [[/class="net-h"/, 0], [/Tailscale/, 1], [/IP publiques/, 1], [/data-s="processes"/, 1], [/data-s="session"/, 1], [/data-s="interfaces"/, 2], [/class="stat"/, 2]],
+  temperature: [[/r-mid/, 0], [/data-s="detail"/, 1], [/data-s="power"/, 1], [/data-s="fans"/, 1], [/data-s="frequency"/, 1], [/data-s="chart"/, 2], [/class="stat"/, 2]],
+  battery: [[/r-big/, 0], [/data-s="stats"/, 1], [/data-s="details"/, 1], [/class="stat"/, 2]],
+  disk: [[/lecture/, 0], [/data-s="volumes"/, 1], [/utilisés sur/, 2], [/class="stat"/, 2]],
 };
 for (const [id, gates] of Object.entries(GATES))
   for (const [re, min] of gates)
@@ -363,34 +423,28 @@ for (const id of Object.keys(RENDER)) {
   check(a < b && b < c, `${id} : le contenu grandit du résumé au détaillé puis à l’hyper détaillé (${a} < ${b} < ${c})`);
 }
 
-// Listes de processus : 5 en détaillé, 10 en hyper détaillé (le 11e n'apparaît jamais).
-checkEqual(count(renderAt('cpu', 1), /class="w-br"/g), 5, 'CPU détaillé : cinq processus');
-checkEqual(count(renderAt('cpu', 2), /class="w-br w3"/g), 10, 'CPU hyper détaillé : dix processus');
-check(!/Proc 11/.test(renderAt('cpu', 2)), 'CPU hyper détaillé : pas plus de dix');
-checkEqual(count(renderAt('memory', 2), /class="w-br w3"/g), 10, 'Mémoire hyper détaillé : dix processus');
+// Longueur des listes : celle d'iStat en détaillé (8 pour le CPU, 5 ailleurs), plus en hyper détaillé.
+checkEqual([1, 2].map(lv => count(renderAt('cpu', lv), />App \d+</g)), [8, 12], 'CPU : huit apps, puis douze');
+checkEqual([1, 2].map(lv => count(renderAt('memory', lv), />Mem \d+</g)), [5, 10], 'Mémoire : cinq apps, puis dix');
 check(/utun3/.test(renderAt('network', 2)) && !/awdl0/.test(renderAt('network', 2)), 'Réseau hyper détaillé : interfaces actives, pas les muettes');
-// Hyper détaillé CPU : valeur numérique de chaque cœur (8) ; graduations de la fenêtre (30 points à 1 Hz).
-checkEqual(count(renderAt('cpu', 2), /<em>\d+<\/em>/g), 8, 'CPU hyper détaillé : une valeur par cœur');
-check(/−29 s/.test(renderAt('cpu', 2)) && /maintenant/.test(renderAt('cpu', 2)), 'CPU hyper détaillé : graduations temporelles (−29 s … maintenant)');
-check(/>min<\/span>/.test(renderAt('cpu', 2)) && /moy\./.test(renderAt('cpu', 2)) && />max</.test(renderAt('cpu', 2)), 'hyper détaillé : min / moy. / max');
+checkEqual(count(renderAt('cpu', 1), /class="core"/g), 8, 'CPU : un anneau par cœur');
+check(/>29 s</.test(plain(renderAt('cpu', 2))), 'hyper détaillé : durée de la fenêtre mesurée (30 points à 1 Hz)');
+// Trois types de cœurs (M6) : trois légendes, moyenne par type.
+{ const m = JSON.parse(JSON.stringify(richSnap)); m.families[0].now.coreTypes = 'EEEEPPSS'; const h = plain(renderAt('cpu', 1, { snap: m }));
+  check(/Cœurs efficaces/.test(h) && /Cœurs performants/.test(h) && /Super cœurs/.test(h), 'CPU : super cœurs distingués des cœurs performants');
+  check(/Super cœurs<\/span><span class="v">69</.test(h), 'CPU : moyenne des deux super cœurs (41 et 96)'); }
 
 // Un interrupteur explicite « off » masque toujours la section, quel que soit le niveau.
-for (const lv of [0, 1, 2]) {
-  const off = (id, panels) => renderAt(id, lv, { panels });
-  check(!/Processus · CPU/.test(off('cpu', { cpu: { processes: false } })), `niveau ${lv} : processus CPU « off » masqués`);
-  check(!/w-cores/.test(off('cpu', { cpu: { cores: false } })), `niveau ${lv} : cœurs « off » masqués`);
-  check(!/w-facts/.test(off('cpu', { cpu: { split: false } })), `niveau ${lv} : user/sys « off » masqué même au résumé`);
-  check(!/w-split/.test(off('memory', { memory: { breakdown: false } })), `niveau ${lv} : répartition mémoire « off » masquée`);
-  check(!/w-chart/.test(off('temperature', { temperature: { chart: false } })), `niveau ${lv} : courbe température « off » masquée`);
-  check(!/w-chart/.test(off('disk', { disk: { chart: false } })) && !/lecture/.test(off('disk', { disk: { chart: false } })), `niveau ${lv} : débits disque « off » masqués`);
-  check(!/Volumes/.test(off('disk', { disk: { volumes: false } })), `niveau ${lv} : volumes « off » masqués`);
-  check(!/class="w-if"/.test(off('network', { network: { interfaces: false } })), `niveau ${lv} : interfaces « off » masquées`);
-  check(!/tr\/min/.test(off('temperature', { temperature: { fans: false } })), `niveau ${lv} : ventilateurs « off » masqués`);
-  check(!/w-tiles/.test(off('battery', { battery: { stats: false, details: false } })), `niveau ${lv} : indicateurs batterie « off » masqués`);
-  check(!/w-bt/.test(off('gpu', { gpu: { stages: false } })), `niveau ${lv} : étages GPU « off » masqués`);
-}
+for (const lv of [0, 1, 2]) for (const [id, sections] of Object.entries({ cpu: ['split', 'cores', 'processes', 'gpu', 'load'], memory: ['breakdown', 'processes', 'stats'],
+  gpu: ['processes', 'stages'], network: ['processes', 'interfaces', 'session'], temperature: ['detail', 'power', 'fans', 'frequency', 'chart'], battery: ['stats', 'details', 'chart'], disk: ['chart', 'volumes', 'processes'] }))
+  for (const key of sections)
+    check(!renderAt(id, lv, { panels: { [id]: { [key]: false } } }).includes(`data-s="${key}"`), `${id} niveau ${lv} : section « ${key} » coupée`);
+// Les Réglages proposent exactement les sections que le popup sait couper.
+{ const keys = readFileSync(join(root, 'Resources', 'widget.html'), 'utf8');
+  for (const [id, list] of Object.entries(dashboard('PANEL_SECTIONS'))) for (const key of list)
+    check(keys.includes(`vis('${key}'`) || keys.includes(`on('${key}'`), `Réglages : ${id}.${key} existe dans le popup`); }
 // … et un « on » explicite ne force pas une section au-dessus de son niveau minimal.
-check(!/Processus · CPU/.test(renderAt('cpu', 0, { panels: { cpu: { processes: true } } })), 'résumé : « on » explicite ne dépasse pas le niveau minimal');
+check(!/data-s="processes"/.test(renderAt('cpu', 0, { panels: { cpu: { processes: true } } })), 'résumé : « on » explicite ne dépasse pas le niveau minimal');
 
 // Aucun undefined/NaN/null, aux 3 niveaux, données complètes puis partielles ou absentes.
 const sparse = JSON.parse(JSON.stringify(richSnap));
@@ -407,9 +461,10 @@ for (const id of Object.keys(RENDER)) for (const lv of [0, 1, 2]) {
   check(cleanNull(renderAt(id, lv, { snap: { families: [], prefs: {} } })), `${id} niveau ${lv} : famille absente, aucun undefined/NaN`);
 }
 // Champs absents : la ligne disparaît au lieu d'afficher une valeur inventée.
-check(!/capteurs SoC|capteurs périph/.test(renderAt('temperature', 2, { snap: sparse })), 'capteurs : lignes de comptage absentes sans donnée');
-check(!/>SoC</.test(renderAt('temperature', 1, { snap: sparse })), 'capteurs : ligne SoC absente sans donnée');
-check(!/w-tiles/.test(renderAt('battery', 1, { snap: sparse })), 'batterie : aucune tuile sans donnée');
+setPanel({});
+check(!/point chaud|Moyenne de la puce/.test(renderAt('temperature', 2, { snap: sparse }).split('data-s="chart"')[0]), 'capteurs : lignes de la puce absentes sans donnée');
+check(!/data-s="stats"/.test(renderAt('battery', 1, { snap: sparse })), 'batterie : aucune ligne d’indicateur sans donnée');
+setPanel(wpanel);
 
 // Changer de niveau : message natif, et nouvelle mesure de hauteur même si la hauteur est inchangée.
 renderAt('cpu', 1);
@@ -440,94 +495,48 @@ function groupedAt(lv, { widgets = Object.keys(RENDER), snap = richSnap, panels 
 }
 const posOf = (html, id) => html.indexOf(`id="g-${id}"`);
 
-// Niveau : Résumé par défaut (≠ Détaillé des panneaux séparés), valeurs hors bornes ramenées au Résumé.
+// Niveau : Résumé par défaut (≠ Détaillé des popups séparés), valeurs hors bornes ramenées au Résumé.
 groupedAt(null);
 checkEqual(widget('level()'), 0, 'regroupé : niveau par défaut = Résumé');
 for (const bad of [7, -1, 1.5, 'x']) { groupedAt(bad); checkEqual(widget('level()'), 0, `regroupé : niveau ${bad} hors bornes → Résumé`); }
 checkEqual([0, 1, 2].map(lv => { groupedAt(lv); return widget('level()'); }), [0, 1, 2], 'regroupé : les trois niveaux sont lus dans detail.grouped');
 renderAt('cpu', null); checkEqual(widget('level()'), 1, 'séparé : le défaut reste Détaillé');
 
-// Sélecteur global : trois segments, un seul actif, jamais de sélecteur par widget.
-for (const lv of [0, 1, 2]) {
-  const html = groupedAt(lv);
-  check(count(html, /<button type="button"[^>]*setDetail\(/g) === 3, `regroupé niveau ${lv} : un seul sélecteur (3 segments), aucun par widget`);
-  check(new RegExp(`class="on" aria-pressed="true"[^>]*setDetail\\(${lv}\\)`).test(html) && count(html, /aria-pressed="true"[^>]*setDetail\(/g) === 1, `regroupé niveau ${lv} : segment ${lv} actif`);
-  check(/Tous les widgets/.test(html), `regroupé niveau ${lv} : titre « Tous les widgets »`);
-  check(html.indexOf('w-seg') < html.indexOf('<!--w-body-->'), `regroupé niveau ${lv} : le sélecteur est dans l’en-tête fixe, avant le corps`);
-}
-
 // Widgets activés seulement, dans l'ordre fourni ; désactivés absents ; ids inconnus et doublons écartés.
 for (const lv of [0, 1, 2]) {
-  const html = groupedAt(lv, { widgets: ['disk', 'cpu', 'bogus', 'gpu', 'cpu', 'claudeWeek'] });
+  const html = groupedAt(lv, { widgets: ['disk', 'cpu', 'bogus', '__proto__', 'gpu', 'cpu', 'claudeWeek'] });
   const [d, c, g] = ['disk', 'cpu', 'gpu'].map(id => posOf(html, id));
   check(d > -1 && c > d && g > c, `regroupé niveau ${lv} : disque, CPU, GPU dans l’ordre d’affichage`);
   check(['memory', 'network', 'temperature', 'battery', 'bogus', 'claudeWeek'].every(id => posOf(html, id) === -1), `regroupé niveau ${lv} : widgets désactivés ou sans panneau absents`);
   checkEqual(count(html, /id="g-cpu"/g), 1, `regroupé niveau ${lv} : un widget en double n’apparaît qu’une fois`);
+  checkEqual([count(groupedAt(lv), /id="g-/g), count(groupedAt(lv), /class="p-gh"/g)], [7, 5], `regroupé niveau ${lv} : sept sections, celles sans titre propre sont nommées`);
 }
-checkEqual(count(groupedAt(0), /class="w-gc" /g), 7, 'résumé : une carte par widget (7)');
-checkEqual(count(groupedAt(0), /id="g-/g), 7, 'résumé : sept cartes ancrées');
-checkEqual(count(groupedAt(1), /<section class="w-gs"/g), 7, 'détaillé : sept sections empilées');
-checkEqual(count(groupedAt(2), /<section class="w-gs"/g), 7, 'hyper détaillé : sept sections empilées');
-// Niveau Résumé : cartes, pas de sections ; Détaillé/Hyper : sections, pas de cartes.
-check(!/w-gs/.test(groupedAt(0)) && /w-gc/.test(groupedAt(0)), 'résumé : cartes compactes seulement');
-check(!/w-gc/.test(groupedAt(1)) && !/w-gc/.test(groupedAt(2)), 'détaillé / hyper : pas de cartes');
-// Carte de résumé : nom, valeur héros, mini-courbe, une ligne clé.
-const card = groupedAt(0, { widgets: ['cpu'] });
-check(/w-gn">CPU</.test(card) && /w-gv">43<small>%<\/small>/.test(card) && /<svg class="w-chart"/.test(card) && /w-gk">utilisateur 31 % · système 12 %</.test(plain(card)),
-  'résumé CPU : nom, 43 %, mini-courbe et ligne utilisateur/système');
-check(/↓ 1,1<small>Mo\/s<\/small>/.test(groupedAt(0, { widgets: ['network'] })) && /↑ 84 Ko\/s/.test(groupedAt(0, { widgets: ['network'] })), 'résumé Réseau : débit reçu en valeur héros, émis sur la ligne clé');
-check(/90<small>%/.test(groupedAt(0, { widgets: ['disk'] })) && /92 Go libre \/ 926 Go/.test(groupedAt(0, { widgets: ['disk'] })), 'résumé Disque : % utilisé, libre / total');
-check(/data-state="crit"/.test(groupedAt(0, { widgets: ['disk'] })) && /data-state="warn"/.test(groupedAt(0, { widgets: ['memory'] })), 'résumé : l’alerte colore la valeur (disque 90 % critique, pression mémoire élevée)');
-// Détaillé / Hyper : mêmes sections que les panneaux séparés (renderers réutilisés), en-tête sans sélecteur.
-check(/Processus · CPU/.test(groupedAt(1, { widgets: ['cpu'] })) && /w-cores/.test(groupedAt(1, { widgets: ['cpu'] })), 'détaillé : sections du panneau CPU reprises');
-check(/w-mam/.test(groupedAt(2, { widgets: ['cpu'] })) && /w-ticks/.test(groupedAt(2, { widgets: ['cpu'] })), 'hyper détaillé : min/moy./max et graduations repris');
-check(!/Processus · CPU/.test(groupedAt(0, { widgets: ['cpu'] })), 'résumé : pas de liste de processus');
-check(/class="w-hd"[^>]*>(?:(?!<\/div>).)*CPU/s.test(groupedAt(1, { widgets: ['cpu'] })), 'détaillé : pastille-glyphe et nom du widget en tête de section');
-// Les contenus des sections suivent le niveau global : plus long du résumé à l'hyper détaillé.
 { const [a, b, c] = [0, 1, 2].map(lv => groupedAt(lv).length); check(a < b && b < c, `regroupé : le contenu grandit avec le niveau (${a} < ${b} < ${c})`); }
-// Interrupteurs de section des Réglages : « off » l'emporte, aussi dans le regroupé.
-for (const lv of [0, 1, 2]) {
-  const off = panels => groupedAt(lv, { widgets: Object.keys(RENDER), panels });
-  check(!/Processus · CPU/.test(off({ cpu: { processes: false } })), `regroupé niveau ${lv} : processus CPU « off » masqués`);
-  check(!/utilisateur/.test(off({ cpu: { split: false } })), `regroupé niveau ${lv} : user/sys « off » masqué (carte comme section)`);
-  check(!/Volumes/.test(off({ disk: { volumes: false } })), `regroupé niveau ${lv} : volumes « off » masqués`);
-  check(!/w-split/.test(off({ memory: { breakdown: false } })), `regroupé niveau ${lv} : répartition mémoire « off » masquée`);
-}
-// Les interrupteurs sont ceux du widget rendu, pas ceux d'un autre : couper les processus du CPU ne touche pas la mémoire.
-check(/Processus · mémoire/.test(groupedAt(1, { panels: { cpu: { processes: false } } })), 'regroupé : l’interrupteur d’un widget ne masque pas la section d’un autre');
-check(!/w-chart/.test(groupedAt(0, { widgets: ['temperature'], panels: { temperature: { chart: false } } })), 'résumé : courbe température « off » masquée');
-check(!/w-chart/.test(groupedAt(0, { widgets: ['battery'], panels: { battery: { chart: false } } })), 'résumé : courbe batterie « off » masquée');
+// Interrupteurs de section : ceux du widget rendu, pas ceux d'un autre.
+check(!groupedAt(1, { widgets: ['cpu'], panels: { cpu: { processes: false } } }).includes('data-s="processes"'), 'regroupé : processus CPU « off » masqués');
+check(/Mem 1</.test(groupedAt(1, { panels: { cpu: { processes: false } } })), 'regroupé : l’interrupteur d’un widget ne masque pas la section d’un autre');
 // Aucun undefined/NaN : données complètes, partielles, absentes, familles manquantes ; liste vide.
 for (const lv of [0, 1, 2]) {
   check(cleanNull(groupedAt(lv)), `regroupé niveau ${lv} : données complètes, aucun undefined/NaN`);
   check(cleanNull(groupedAt(lv, { snap: sparse })), `regroupé niveau ${lv} : données partielles, aucun undefined/NaN`);
   check(cleanNull(groupedAt(lv, { snap: bare })), `regroupé niveau ${lv} : valeurs absentes, aucun undefined/NaN`);
   check(cleanNull(groupedAt(lv, { snap: { families: [], prefs: {} } })), `regroupé niveau ${lv} : familles absentes, aucun undefined/NaN`);
-  check(/Aucun widget activé/.test(groupedAt(lv, { widgets: [] })) && !/w-gc|w-gs/.test(groupedAt(lv, { widgets: [] })), `regroupé niveau ${lv} : liste vide, message sans carte`);
+  check(/Aucun widget activé/.test(groupedAt(lv, { widgets: [] })) && !/p-gh/.test(groupedAt(lv, { widgets: [] })), `regroupé niveau ${lv} : liste vide, message sans section`);
 }
-check(/Mesure en cours/.test(groupedAt(0, { snap: bare })) && !/Mesure en cours/.test(groupedAt(0)), 'résumé : « mesure en cours » seulement sans donnée mesurée');
-check(!/↓ —/.test(groupedAt(0, { snap: sparse })), 'résumé : pas de flèche seule quand le débit manque');
-// Pas de couleur en dur dans les cartes ni la mise en page regroupée (jetons de thème uniquement).
-{ const css = readFileSync(join(root, 'Resources', 'widget.html'), 'utf8').match(/Popup « Regroupé »[\s\S]*?\.w-gs \.w-hero\{[^}]*\}/)[0];
-  check(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'CSS du regroupé : aucun hexadécimal en dur');
-  check(/\.w-gc\b/.test(css) && !/\.row|\.badge|\.stat\b/.test(css), 'CSS du regroupé : classes préfixées « w- »'); }
-
-// Mode : le même renderer sert séparé et regroupé ; le séparé reste inchangé.
-renderAt('cpu', 1);
-check(count(widget('renderCPU()'), /<button type="button"/g) === 3 && /w-hd/.test(widget('renderCPU()')), 'séparé : le panneau CPU garde son sélecteur propre');
-widget('widgetId = "grouped"'); check(!/<button/.test(widget('renderCPU()')), 'regroupé : le même renderCPU n’émet plus de sélecteur par widget');
-widget('window.__panel = {innerHTML:"", className:"", getBoundingClientRect:()=>({height:300, top:0}), offsetHeight:0}');
-widget('document.querySelector = sel => sel === "#panel" ? window.__panel : ({innerHTML:"", getBoundingClientRect:()=>({height:300, top:0}), offsetHeight:0})');
+widget('document.querySelector = () => ({innerHTML:"", getBoundingClientRect:()=>({height:300, top:0})})');
 { const m = JSON.parse(JSON.stringify(richSnap)); m.prefs = { theme: 'neon', popupMode: 'separate', widgets: ['cpu', 'disk'], detail: { cpu: 2 } };
   widget('StatusWidget.show("cpu", ' + JSON.stringify(m) + ')');
-  checkEqual(widget('window.__panel.className'), 'panel', 'séparé : show(id) ne passe jamais en mise en page regroupée, même si la liste regroupée est fournie');
   checkEqual(widget('document.documentElement.dataset.mode'), 'separate', 'séparé : le document reste en mode séparé');
   checkEqual(widget('level()'), 2, 'séparé : le niveau par widget reste celui de detail[id]');
   widget('StatusWidget.show("grouped", ' + JSON.stringify(m) + ')');
-  checkEqual(widget('window.__panel.className'), 'panel grouped', 'regroupé : mise en page regroupée (en-tête fixe)');
-  checkEqual(widget('document.documentElement.dataset.mode'), 'grouped', 'regroupé : le document passe en mode regroupé (défilement de la fenêtre)');
-  widget('StatusWidget.show("cpu", ' + JSON.stringify(m) + ')');
-  checkEqual(widget('window.__panel.className'), 'panel', 'regroupé → séparé : la mise en page se remet à zéro'); }
+  checkEqual(widget('document.documentElement.dataset.mode'), 'grouped', 'regroupé : le document passe en mode regroupé'); }
+// Relevé détaillé : adopté tel quel, icônes cumulées d'un envoi à l'autre, oublié au changement de widget.
+widget('icons = {}');
+widget('StatusWidget.panel({panel:{cpuProcs:[]},icons:{"/a.app":"data:1"}})'); widget('StatusWidget.panel({panel:{memProcs:[]},icons:{"/b.app":"data:2"}})');
+checkEqual([widget('Object.keys(panel)'), widget('Object.keys(icons)')], [['memProcs'], ['/a.app', '/b.app']], 'relevé remplacé, icônes conservées');
+widget('StatusWidget.show("memory", ' + JSON.stringify(richSnap) + ')');
+checkEqual(widget('Object.keys(panel)'), [], 'changement de widget : l’ancien relevé est oublié');
+setPanel(wpanel);
 
 // Mesure de hauteur : repart de zéro au changement de niveau et de liste de widgets (regroupé).
 widget('window.__sent = []');
@@ -554,9 +563,9 @@ widget('document.querySelector = sel => ({getBoundingClientRect:()=>({height:__h
 { const m = JSON.parse(JSON.stringify(richSnap)); m.prefs = { theme: 'neon', widgets: Object.keys(RENDER), detail: { grouped: 1 } };
   const s = JSON.stringify(m);
   widget(`StatusWidget.show("grouped", ${s}, "disk")`);
-  checkEqual(widget('window.__scrolls'), [810], 'focus : défilement jusqu’à la section du disque, moins l’en-tête fixe et une marge');
+  checkEqual(widget('window.__scrolls').at(-1), 892, 'focus : défilement jusqu’à la section du disque, moins une marge');
   widget('window.__scrolls = []'); widget(`StatusWidget.show("grouped", ${s}, "gpu")`);
-  checkEqual(widget('window.__scrolls'), [0], 'focus : jamais de défilement négatif');
+  checkEqual(widget('window.__scrolls'), [32], 'focus : défilement court pour une section proche');
   widget('window.__scrolls = []'); widget(`StatusWidget.show("grouped", ${s}, "bogus")`);
   checkEqual(widget('window.__scrolls'), [], 'focus : id inconnu ignoré');
   widget('window.__scrolls = []'); widget(`StatusWidget.show("grouped", ${s})`);
@@ -569,7 +578,7 @@ widget('metrics = ' + JSON.stringify(wsnap)); widget('widgetId = null');  // res
 // Réglage « Popups des widgets » (dashboard).
 section('dashboard.html — réglage « Popups des widgets »');
 { const row = p => dashboard(`widgetPopupModeRow(${JSON.stringify(p)})`);
-  check(/Popups des widgets/.test(row({})) && /Un popup par widget/.test(row({})), 'réglage : titre et courte description');
+  check(/Popups des widgets/.test(row({})) && /Chaque icône ouvre/.test(row({})), 'réglage : titre et courte description');
   check(/class="seg on" aria-pressed="true"[^>]*>Séparés</.test(row({})), 'réglage : Séparés actif par défaut');
   check(/class="seg on" aria-pressed="true"[^>]*>Séparés</.test(row({ widgetPopupMode: 'bogus' })), 'réglage : valeur inconnue → Séparés');
   check(/class="seg on" aria-pressed="true"[^>]*>Regroupé</.test(row({ widgetPopupMode: 'grouped' })), 'réglage : Regroupé actif quand choisi');
@@ -621,76 +630,43 @@ section('widget.html — couleurs choisies par élément');
   // Par défaut (rien de choisi) : mêmes jetons de thème qu’avant, aucune variable --ec ni couleur imposée.
   for (const id of Object.keys(RENDER)) for (const lv of [0, 1, 2]) {
     const html = withColors(id, lv, null);
-    check(!/--ec:|#[0-9A-Fa-f]{6}/.test(html), `${id} niveau ${lv} : sans choix, aucune couleur d’élément dans le rendu`);
-    const withEmpty = withColors(id, lv, {}); const norm = h => h.replace(/wg\d+_/g, 'wg_');
-    check(norm(withEmpty) === norm(html), `${id} niveau ${lv} : elementColors vide = absent`);
+    check(!/#[0-9A-Fa-f]{6}/.test(html), `${id} niveau ${lv} : sans choix, aucune couleur d’élément dans le rendu`);
+    const withEmpty = withColors(id, lv, {});
+    check(withEmpty === html, `${id} niveau ${lv} : elementColors vide = absent`);
   }
-  check(/stroke:var\(--chart-a\)/.test(withColors('cpu', 1, null)) && /background:var\(--amber\)/.test(withColors('cpu', 1, null)), 'CPU : défauts = jetons chart-a / amber');
-
-  // CPU : cœurs de performance en orange, d’efficacité en hexadécimal ; courbe, utilisateur, système.
-  const cpu = withColors('cpu', 2, { cpu: { perf: 'orange', eff: '#00AABB', curve: 'violet', user: 'mint', system: 'magenta' } });
+  // CPU : barres utilisateur/système, anneaux et légende par type de cœur.
+  const cpu = withColors('cpu', 2, { cpu: { perf: 'orange', eff: '#00AABB', user: 'mint', system: 'magenta' } });
   check(noJunk(cpu), 'CPU coloré : aucun NaN/undefined/null');
-  check(count(cpu, /class="w-core[^e"]*"[^>]*style="--ec:#FF9933"/g) === 4, 'CPU : 4 cœurs de performance en orange (--ec)');
-  check(count(cpu, /class="w-core e[^"]*"[^>]*style="--ec:#00AABB"/g) === 4, 'CPU : 4 cœurs d’efficacité en #00AABB (--ec)');
-  check(cpu.includes('class="w-sq" style="--ec:#FF9933"') && cpu.includes('class="w-sq e" style="--ec:#00AABB"'), 'CPU : pastilles des légendes de cœurs suivent les couleurs');
-  check(cpu.includes('stroke:#8A5CF6'), 'CPU : courbe en violet');
-  check(cpu.includes('background:#7EEAC0') && cpu.includes('background:#E04FD8'), 'CPU : pastilles utilisateur/système');
-  check(!cpu.includes('stroke:var(--chart-a)'), 'CPU : plus de couleur de thème sur la courbe quand elle est choisie');
-  const cpuPartial = withColors('cpu', 1, { cpu: { perf: 'red' } });
-  check(count(cpuPartial, /--ec:#FF615A/g) === 5 && !/--ec:#(?!FF615A)/.test(cpuPartial), 'CPU : seule la couleur choisie est posée (les autres éléments gardent le thème)');
-  check(/w-core e"><span/.test(cpuPartial) || /class="w-core e"/.test(cpuPartial), 'CPU : cœurs d’efficacité inchangés');
-  // La sévérité garde la priorité : un cœur à 96 % reste signalé, la règle CSS le dit.
-  check(/\.w-core\.crit \.w-ct i\{background:var\(--danger\)\}/.test(readFileSync(join(root, 'Resources', 'widget.html'), 'utf8')), 'CPU : la sévérité (ambre/rouge) l’emporte sur la couleur choisie');
-  // Pas de types de cœurs : tous les cœurs prennent la couleur « performance ».
-  { const m = JSON.parse(JSON.stringify(richSnap)); delete m.families[0].now.coreTypes;
-    m.prefs = { elementColors: { cpu: { perf: 'sky' } }, detail: { cpu: 1 } }; widget('metrics = ' + JSON.stringify(m)); widget('widgetId = "cpu"');
-    check(count(widget('renderCPU()'), /--ec:#66C2FF/g) === 8, 'CPU sans types de cœurs : tous en « performance »'); }
-
-  // Mémoire : quatre segments, quatre couleurs, la courbe en plus.
+  check(count(cpu, /stroke:#FF9933/g) === 4 && count(cpu, /background:#FF9933/g) === 1, 'CPU : 4 anneaux de performance et leur légende en orange');
+  check(count(cpu, /stroke:#00AABB/g) === 4 && count(cpu, /background:#00AABB/g) === 1, 'CPU : 4 anneaux d’efficacité et leur légende en #00AABB');
+  check(cpu.includes('fill:#7EEAC0') && cpu.includes('fill:#E04FD8') && cpu.includes('background:#7EEAC0'), 'CPU : barres et pastilles utilisateur/système');
+  check(withColors('cpu', 1, { cpu: { curve: 'violet' } }, { panels: { cpu: { split: false } } }).includes('fill:#8A5CF6'), 'CPU : sans découpe, les barres prennent la couleur « courbe »');
+  // Mémoire : trois segments (anneau ET légende), pression à part.
   const mem = withColors('memory', 2, { memory: { app: 'lime', wired: 'coral', compressed: 'indigo', cache: 'brown', curve: 'sky' } });
-  check(['#B5E655', '#FF7F7A', '#5B6CFF', '#A9744F'].every(c => count(mem, new RegExp(`background:${c}`, 'g')) >= 2), 'Mémoire : chaque segment (barre ET légende) a sa couleur');
-  check(mem.includes('stroke:#66C2FF'), 'Mémoire : courbe en ciel');
-  check(!/background:var\(--(blue|purple|amber|muted)\)/.test(mem.split('w-split')[1].split('w-list')[0]), 'Mémoire : plus de jeton de thème sur la barre empilée');
-  const memDef = withColors('memory', 1, null);
-  check(/background:var\(--blue\)/.test(memDef) && /background:var\(--purple\)/.test(memDef) && /background:var\(--muted\)/.test(memDef), 'Mémoire : défauts inchangés (blue, purple, amber, muted)');
-  // Réseau : ↓ et ↑ (colonnes, courbe, interfaces, tableau).
+  check(['#B5E655', '#FF7F7A', '#5B6CFF'].every(c => mem.includes(`stroke:${c}`) && mem.includes(`background:${c}`)), 'Mémoire : chaque segment a sa couleur, dans l’anneau et la légende');
+  check(mem.includes('background:#A9744F'), 'Mémoire : cache coloré');
+  { const m = JSON.parse(JSON.stringify(richSnap)); Object.assign(m.families[1].now, { pressureLevel: 4, pressurePercent: 95 });
+    m.prefs = { elementColors: { memory: { curve: 'sky' } } }; widget('metrics = ' + JSON.stringify(m)); widget('widgetId = "memory"');
+    const h = widget('renderMemory()'); check(h.includes('stroke:var(--crit)') && !h.includes('stroke:#66C2FF'), 'Mémoire : une pression critique reste rouge'); }
   const net = withColors('network', 2, { network: { down: 'red', up: '#112233' } });
-  check(net.includes('--c:#FF615A') && net.includes('--c:#112233'), 'Réseau : flèches ↓/↑ colorées');
-  check(net.includes('stroke:#FF615A') && net.includes('stroke:#112233'), 'Réseau : courbes ↓/↑ colorées');
-  check(net.includes('class="d" style="--ec:#FF615A"') && net.includes('class="u" style="--ec:#112233"'), 'Réseau : interfaces ↓/↑ colorées');
-  check(!/--c:var\(--chart/.test(net), 'Réseau : plus de jeton chart-a/chart-b quand les deux sont choisis');
-  const netOne = withColors('network', 1, { network: { down: 'red' } });
-  check(netOne.includes('--c:#FF615A') && netOne.includes('--c:var(--chart-b)'), 'Réseau : ↑ garde le thème quand seul ↓ est choisi');
-  // GPU, température, batterie, disque.
+  check(['#FF615A', '#112233'].every(c => net.includes(`fill:${c}`) && net.includes(`background:${c}`)), 'Réseau : barres et pastilles ↓/↑ colorées');
   const gpu = withColors('gpu', 2, { gpu: { curve: 'yellow', renderer: 'pink', tiler: 'lime' } });
-  check(gpu.includes('stroke:#FFE14D') && gpu.includes('background:#FF73B3') && gpu.includes('background:#B5E655'), 'GPU : courbe, rendu et tuilage colorés');
-  check(/<i[^>]*style="width:21.0%;background:#FF73B3"/.test(gpu), 'GPU : barre du rendu colorée');
-  check(withColors('temperature', 1, { temperature: { curve: 'sky' } }).includes('stroke:#66C2FF'), 'Température : courbe colorée');
-  check(withColors('battery', 1, { battery: { curve: 'violet' } }).includes('stroke:#8A5CF6'), 'Batterie : courbe colorée');
-  check(withColors('battery', 1, { battery: { curve: 'violet' } }, { panels: { battery: { chart: false } } }).includes('background:#8A5CF6'), 'Batterie : sans courbe, la jauge prend la couleur');
+  check(gpu.includes('stroke:#FFE14D') && gpu.includes('fill:#FFE14D') && gpu.includes('background:#FF73B3') && gpu.includes('background:#B5E655'), 'GPU : anneaux, barres, rendu et tuilage colorés');
+  check(withColors('temperature', 1, { temperature: { curve: 'sky' } }).includes('stroke:#66C2FF'), 'Capteurs : anneaux colorés');
+  check(withColors('battery', 1, { battery: { curve: 'violet' } }).includes('stroke:#8A5CF6'), 'Batterie : anneau de charge coloré');
   const disk = withColors('disk', 2, { disk: { read: 'cyan', write: 'orange', volumes: 'teal' } });
-  check(disk.includes('stroke:#4CCCE6') && disk.includes('stroke:#FF9933') && disk.includes('background:#4CCCE6') && disk.includes('background:#FF9933'), 'Disque : lecture/écriture (courbes, pastilles, tableau)');
-  check(/width:41%;background:#2EC4B6/.test(disk), 'Disque : volume sain en teal');
-  check(/width:90%;background:var\(--danger\)/.test(disk), 'Disque : un volume plein reste rouge (la sévérité prime)');
+  check(disk.includes('fill:#4CCCE6') && disk.includes('fill:#FF9933'), 'Disque : lecture et écriture colorées');
+  check(/width:41\.0%;background:#2EC4B6/.test(disk), 'Disque : volume sain en teal');
+  check(/width:90\.0%;background:var\(--crit\)/.test(disk), 'Disque : un volume plein reste rouge (la sévérité prime)');
   // Un widget n’est jamais teinté par les réglages d’un autre.
   check(!withColors('cpu', 1, { memory: { app: 'red' }, network: { down: 'red' } }).includes('#FF615A'), 'CPU : les couleurs des autres widgets sont sans effet');
 
-  // Regroupé : cartes de résumé et sections empilées respectent les mêmes couleurs.
-  const groupedWith = (lv, ec) => {
-    const m = JSON.parse(JSON.stringify(richSnap));
-    m.prefs = { theme: 'neon', popupMode: 'grouped', widgets: ['cpu', 'memory', 'network', 'disk'], detail: { grouped: lv }, ...(ec ? { elementColors: ec } : {}) };
-    widget('metrics = ' + JSON.stringify(m)); widget('widgetId = "grouped"'); return widget('renderGrouped()');
-  };
-  const ec = { cpu: { curve: 'violet', perf: 'orange' }, memory: { curve: 'mint', app: 'lime' }, network: { down: 'red', up: 'sky' }, disk: { read: 'cyan', write: 'amber' } };
-  const gSum = groupedWith(0, ec);
-  check(['#8A5CF6', '#7EEAC0', '#FF615A', '#66C2FF', '#4CCCE6', '#FFBF40'].every(c => gSum.includes(`stroke:${c}`)), 'Regroupé · Résumé : les mini-courbes suivent les couleurs choisies');
-  check(!gSum.includes('stroke:var(--chart-a)'), 'Regroupé · Résumé : plus de courbe de thème quand tous les éléments tracés sont colorés');
-  const gDet = groupedWith(1, ec);
-  check(gDet.includes('--ec:#FF9933') && gDet.includes('background:#B5E655') && gDet.includes('--c:#FF615A') && gDet.includes('background:#4CCCE6'), 'Regroupé · Détaillé : sections empilées colorées');
-  const gNone = groupedWith(1, undefined);
-  check(!/--ec:|#[0-9A-Fa-f]{6}/.test(gNone), 'Regroupé : sans choix, aucune couleur d’élément');
-  // Chaque section lit les couleurs de SON widget : le CPU n’emprunte pas celles de la mémoire.
-  check(!groupedWith(1, { memory: { app: 'red' } }).slice(0, groupedWith(1, { memory: { app: 'red' } }).indexOf('id="g-memory"')).includes('#FF615A'), 'Regroupé : la section CPU ignore les couleurs de la mémoire');
+  // Regroupé : chaque section lit les couleurs de SON widget.
+  { const m = JSON.parse(JSON.stringify(richSnap));
+    m.prefs = { popupMode: 'grouped', widgets: ['cpu', 'memory', 'network'], detail: { grouped: 1 }, elementColors: { memory: { app: 'red' }, network: { up: 'sky' } } };
+    widget('metrics = ' + JSON.stringify(m)); widget('widgetId = "grouped"'); const html = widget('renderGrouped()');
+    const [memAt, netAt] = ['memory', 'network'].map(id => html.indexOf(`id="g-${id}"`));
+    check(!html.slice(0, memAt).includes('#FF615A') && html.slice(memAt, netAt).includes('#FF615A') && html.slice(netAt).includes('#66C2FF'), 'Regroupé : couleurs appliquées section par section'); }
   widget('metrics = ' + JSON.stringify(wsnap)); widget('widgetId = null');  // restaure
 }
 
@@ -733,7 +709,7 @@ section('dashboard.html — palette élargie, couleur personnalisée, couleurs d
   check(dashboard('colorPickerBusy()') === false, 'rendu : jamais suspendu sans champ couleur actif');
 
   // Rangée d’icône : 24 couleurs + auto + personnalisée.
-  const row = (cfg, extra = {}) => plain(dashboard(`widgetConfigRows(${JSON.stringify({ menuBarWidgets: ['cpu', 'memory'], menuBarWidgetConfig: cfg, ...extra })})`));
+  const row = (cfg, extra = {}) => plain(openRows(dashboard, { menuBarWidgets: ['cpu', 'memory'], menuBarWidgetConfig: cfg, ...extra }));
   const iconRow = row({}).split('<details')[0];
   check(count(iconRow, /class="wc-swatch/g) >= 26 && /wc-swatch custom/.test(iconRow), 'rangée de l’icône : toutes les pastilles et la personnalisée');
   check(/<input type="color" value="#4C90FF" data-id="cpu"/.test(iconRow), 'rangée de l’icône : sélecteur <input type="color"> lié au widget');
@@ -751,12 +727,12 @@ section('dashboard.html — palette élargie, couleur personnalisée, couleurs d
   check(!/<details class="wc-el" open/.test(html), 'couleurs du panneau : replié par défaut');
   check(/<summary>Couleurs du panneau<\/summary>/.test(html), 'couleurs du panneau : titre français');
   const cpuBlock = html.split('<details class="wc-el"')[1];
-  check(count(cpuBlock.split('</details>')[0], /class="wc-el-row"/g) === 5, 'couleurs du panneau CPU : 5 lignes (courbe, performance, efficacité, utilisateur, système)');
+  check(count(cpuBlock.split('</details>')[0], /class="wc-el-row"/g) === 6, 'couleurs du panneau CPU : 6 lignes (courbe, super cœurs, performance, efficacité, utilisateur, système)');
   for (const label of ['Courbe', 'Cœurs de performance', 'Cœurs d’efficacité', 'Utilisateur', 'Système']) check(cpuBlock.includes(`>${label}</span>`), `couleurs du panneau CPU : libellé « ${label} »`);
-  const perfRow = cpuBlock.split('wc-el-row')[2];
+  const perfRow = cpuBlock.split('wc-el-row')[3];
   check(/class="wc-swatch on" title="Orange" style="background:#FF9933" onclick="send\(\.\.\.colorMessage\(\{id:'cpu',el:'perf'\},'orange'\)\)"/.test(perfRow), 'ligne performance : orange actif, envoie setWidgetElementColor');
   check(/class="wc-auto " title="Couleur du thème"/.test(perfRow) && />Auto<\/button>/.test(perfRow), 'ligne performance : bouton « Auto » inactif quand une couleur est choisie');
-  const effRow = cpuBlock.split('wc-el-row')[3];
+  const effRow = cpuBlock.split('wc-el-row')[4];
   check(/wc-swatch custom on" title="Personnalisée…" style="background:#00AABB"><input type="color" value="#00AABB" data-id="cpu" data-el="eff"/.test(effRow), 'ligne efficacité : couleur personnalisée active (hexadécimal en majuscules)');
   const curveRow = cpuBlock.split('wc-el-row')[1];
   check(/class="wc-auto on"/.test(curveRow) && count(curveRow, /wc-swatch on/g) === 0, 'ligne courbe : Auto actif, aucune pastille active par défaut');
@@ -774,7 +750,7 @@ section('dashboard.html — palette élargie, couleur personnalisée, couleurs d
   check(dashboard('elementColorRows("cpu","bogus")').includes('class="wc-el-row"'), 'couleurs du panneau : préférences mal formées tolérées');
   // Autres langues : les libellés suivent.
   const en = sandboxFor('dashboard.html', 'en');
-  check(plain(en(`widgetConfigRows(${JSON.stringify({ menuBarWidgets: ['cpu'], menuBarWidgetConfig: {} })})`)).includes('Performance cores'), 'couleurs du panneau : anglais');
+  check(plain(openRows(en, { menuBarWidgets: ['cpu'], menuBarWidgetConfig: {} })).includes('Performance cores'), 'couleurs du panneau : anglais');
   // Le natif est la dernière barrière : l’action existe avec liste blanche et validation.
   const nativeSource = readFileSync(join(root, 'Native', 'Status.m'), 'utf8');
   const action = nativeSource.slice(nativeSource.indexOf('@"setWidgetElementColor"'));
@@ -786,15 +762,15 @@ section('dashboard.html — palette élargie, couleur personnalisée, couleurs d
 section('dashboard.html — Affichage du widget (icône / valeur)');
 {
   const rows = (cfg, widgets = ['cpu', 'memory'], evalIn = dashboard) =>
-    plain(evalIn(`widgetConfigRows(${JSON.stringify({ menuBarWidgets: widgets, menuBarWidgetConfig: cfg })})`));
-  const displayBlock = (html, index = 0) => (html.split('class="wc-sub wc-display"')[index + 1] || '').split('</div>')[0];
+    plain(openRows(evalIn, { menuBarWidgets: widgets, menuBarWidgetConfig: cfg }));
+  const displayBlock = (html, index = 0) => (html.split('class="wc-display"')[index + 1] || '').split('</span></span>')[0];
   const active = block => [...block.matchAll(/class="seg on"[^>]*>([^<]*)</g)].map(m => m[1]);
   checkEqual(dashboard('WIDGET_DISPLAYS'), ['auto', 'both', 'icon', 'value'], 'affichage : auto, icône + valeur, icône seule, valeur seule');
   const defaults = rows({});
-  check(count(defaults, /class="wc-sub wc-display"/g) === 2, 'affichage : un sélecteur par widget affiché (cpu, memory)');
+  check(count(defaults, /class="wc-display"/g) === 2, 'affichage : un sélecteur par widget affiché (cpu, memory)');
   const first = displayBlock(defaults, 0);
   checkEqual([...first.matchAll(/<button class="seg[^"]*"[^>]*>([^<]*)</g)].map(m => m[1]), ['Auto', 'Icône + valeur', 'Icône seule', 'Valeur seule'], 'affichage : quatre segments, en français');
-  check(/class="wc-sublabel">Affichage</.test(first), 'affichage : libellé « Affichage »');
+  check(defaults.includes('<span>Affichage</span><span class="wc-display">'), 'affichage : libellé « Affichage »');
   checkEqual(active(first), ['Auto'], 'affichage : « Auto » actif par défaut');
   check(/segmented" role="group"/.test(first) && count(first, /aria-pressed="(true|false)"/g) === 4, 'affichage : réutilise .segmented / .seg, état exposé (aria-pressed)');
   check(!/#[0-9a-fA-F]{3,6}/.test(first), 'affichage : aucune couleur en dur dans le sélecteur');
@@ -811,7 +787,7 @@ section('dashboard.html — Affichage du widget (icône / valeur)');
   check(dashboard('displayValue("both")') === 'both' && dashboard('displayValue("x")') === 'auto' && dashboard('displayValue(undefined)') === 'auto', 'displayValue : liste blanche, repli sur auto');
   const enHtml = rows({ cpu: { display: 'icon' } }, ['cpu'], sandboxFor('dashboard.html', 'en'));
   checkEqual(active(displayBlock(enHtml, 0)), ['Icon only'], 'affichage : anglais');
-  check(/class="wc-sublabel">Display</.test(displayBlock(enHtml, 0)), 'affichage : libellé anglais');
+  check(enHtml.includes('<span>Display</span><span class="wc-display">'), 'affichage : libellé anglais');
   // Le natif reste la dernière barrière : liste blanche, redessin immédiat, même liste des deux côtés.
   const native = readFileSync(join(root, 'Native', 'Status.m'), 'utf8');
   const style = native.slice(native.indexOf('[action isEqualToString:@"setMenuBarWidgetStyle"]'));
@@ -822,12 +798,15 @@ section('dashboard.html — Affichage du widget (icône / valeur)');
 }
 
 // Échelle auto : la crête ne doit pas toucher le bord haut, sinon la courbe se lit comme saturée.
-section('widget.html — échelle des courbes sans pourcentage');
-const autoScale = widget('chart([{values:[10,50],color:"var(--chart-a)"}],{percent:false})');
-// Le tracé garde 5 px de marge haute (point terminal cerclé) : « 5.0 » = bord haut du tracé.
-check(!/,5\.0[ "]/.test(autoScale), 'échelle auto : la crête garde de l’air au-dessus');
-const pctScale = widget('chart([{values:[0,100],color:"var(--chart-a)"}])');
-check(/,5\.0[ "]/.test(pctScale), 'échelle 0-100 : 100 % touche bien le haut du cadre');
+section('widget.html — graphiques en barres');
+{ const heights = html => [...html.matchAll(/v-([\d.]+)h2/g)].map(m => +m[1]);
+  widget('widgetId = "cpu"');
+  checkEqual(heights(widget('bars([{values:[50,100],color:"red"}],{h:70,max:100})')), [35, 70], 'échelle 0-100 : 100 % touche le haut du cadre');
+  checkEqual(heights(widget('bars([{values:[10,40],color:"red"}],{h:70})')), [17.5, 70], 'échelle auto : la crête occupe toute la hauteur');
+  checkEqual(heights(widget('bars([{values:[60,60],color:"red"},{values:[60,60],color:"blue"}],{h:100,max:100})')), [60, 60, 40, 40], 'séries empilées : jamais au-delà du cadre');
+  check(!/<path/.test(widget('bars([{values:[],color:"red"}])')), 'aucun point : cadre vide, pas de barre inventée');
+  check(count(widget('bars([{values:Array(300).fill(1),color:"red"}])'), /M/g) <= 80, 'seules les barres qui tiennent dans la carte sont dessinées');
+  widget('widgetId = null'); }
 
 // Le tick incrémental : le natif n'envoie les séries qu'à l'ouverture d'une surface ; ensuite
 // chaque tick n'apporte que `now`, et la série glisse côté client — même sémantique que l'anneau
@@ -893,7 +872,7 @@ check(resetRow && !resetRow.includes('wc-shapes'), 'reset hebdo : interrupteur s
 
 // Le sous-quota hebdo Fable est épinglable dans la barre des menus, comme les autres fenêtres.
 section('settingsView — épinglage de la semaine Fable');
-const settings = dashboard(`settingsView({prefs:{}},'quotas')`);
+const settings = dashboard(`settingsView({prefs:{}},'menubar')`);
 check(!settings.includes("claude:weekly-fable"), 'Fable absent sans fenêtre correspondante');
 check(!settings.includes('Claude Fable'), 'aucun libellé de métrique indisponible');
 
@@ -1008,7 +987,9 @@ section('accountsOf / historyKey — la liste de comptes');
 
   section('overview — un bloc par compte, sans synthèse');
   const view = dashboard(`overview(${json})`);
-  check(!view.includes('hero') && !view.includes('provider-summary'), 'ni héros ni synthèses en tête');
+  check((view.match(/class="hero"/g) || []).length === 1 && view.indexOf('class="hero"') < view.indexOf('account-block'), 'cadran et calendrier en tête, comme dans le popup');
+  check((view.match(/class="lane[ "]/g) || []).length === JSON.parse(json).accounts.length, 'calendrier : une ligne par compte');
+  check(!/<section class="provider-block/.test(view), 'plus de bloc par fournisseur : les comptes se lisent en lignes');
   check(view.includes('Perso') && view.includes('Boulot'), 'tous les comptes sont rendus');
 
   section('weeklySeriesFor — une série par compte');
@@ -1072,11 +1053,11 @@ section('accountsOf / historyKey — la liste de comptes');
   ['overview', 'connectionsView'].forEach(view => {
     check(!dashboard(`${view}(${json})`).includes('${'), `${view} rend du HTML complet`);
   });
-  check(!dashboard(`settingsView(${JSON.stringify({ ...data, prefs: {} })},'quotas')`).includes('${'),
+  check(!dashboard(`settingsView(${JSON.stringify({ ...data, prefs: {} })},'general')`).includes('${'),
         'settingsView rend du HTML complet');
 
   section('settingsView — épinglage par compte');
-  const settings2 = dashboard(`settingsView(${JSON.stringify({ ...data, prefs: {} })},'appearance')`);
+  const settings2 = dashboard(`settingsView(${JSON.stringify({ ...data, prefs: {} })},'menubar')`);
   check(settings2.includes(`acct:claude:${pro.accountId}:weekly`), 'chaque compte Claude est épinglable');
   check(!settings2.includes(`acct:openai:${boulot.accountId}`), 'un fournisseur à compte unique n’encombre pas la liste');
 
@@ -1088,23 +1069,18 @@ section('accountsOf / historyKey — la liste de comptes');
     checkEqual(menubar(`parseMetric('lowest')`).lowest, true, '« lowest » est reconnu');
     checkEqual(menubar(`parseMetric('system:cpu')`).system, true, 'les métriques système aussi');
 
-    // Le popover doit montrer le compte épinglé, sinon le geste n'a aucun retour à l'écran.
-    checkEqual(menubar(`pickAccount(${JSON.stringify([perso, pro])},'${pinPro}')`).label, 'Pro',
-               'la colonne suit le compte épinglé');
-    checkEqual(menubar(`pickAccount(${JSON.stringify([perso, pro])},'acct:claude:inconnu:weekly')`).label, 'Pro',
-               'un compte épinglé disparu retombe sur le plus contraint');
-    checkEqual(menubar(`pickAccount(${JSON.stringify([pro, perso])},'claude:weekly')`).label, 'Pro',
-               'sans épinglage, le plus contraint');
-
-    // Le sélecteur intégré à la carte remplace la rangée de pastilles.
-    const pickerHTML = menubar(`provider('claude','Claude',${JSON.stringify([perso, pro])},'${pinPro}')`);
-    check(pickerHTML.includes('Le plus entamé'), 'un retour à l’agrégat est proposé');
-    check(pickerHTML.includes(`value="${pro.accountId}" selected`), 'le compte épinglé est sélectionné');
-    check(!menubar(`provider('claude','Claude',${JSON.stringify([perso, pro])},'claude:weekly')`).includes('" selected>Pro'), 'sans épinglage, l’agrégat est sélectionné');
+    // Le compte choisi dans le popup se règle à part de celui que montre l'icône : le réglage est affiché.
+    const barOf = (id, metric) => { menubar(`chosenAccount='${id}'`); return menubar(`accountsView(${JSON.stringify([perso, pro])},()=>'${metric}')`).split('bar-pick')[1]; };
+    const on = html => (/aria-pressed="true"[^>]*data-id="([^"]*)"/.exec(html) || [])[1];
+    checkEqual(on(barOf(pro.accountId, pinPro)), pro.accountId, 'le compte épinglé est signalé');
+    checkEqual(on(barOf(perso.accountId, pinPro)), undefined, 'un autre compte ne prétend pas être affiché');
+    checkEqual(on(barOf(perso.accountId, 'claude:weekly')), '', 'sans épinglage : automatique');
+    check(barOf(pro.accountId, pinPro).includes('title="Le plus entamé"'), '« Auto » dit ce qu’il montre');
+    menubar('chosenAccount=null');
 
     // Réglages : la fenêtre reste allumée quand un compte est épinglé, et le compte est sélectionné.
     const prefs = { providerMenuMetrics: { claude: pinPro, openai: 'openai:weekly' } };
-    const pinned = dashboard(`settingsView(${JSON.stringify({ ...data, prefs })},'appearance')`);
+    const pinned = dashboard(`settingsView(${JSON.stringify({ ...data, prefs })},'menubar')`);
     const claudeRow = pinned.slice(pinned.indexOf('Compte Claude'));
     check(/class="seg on" onclick="send\('setMenuBarMetric',\{value:'acct:claude:[^']+:weekly'\}\)">Semaine/.test(pinned),
           'la fenêtre Semaine reste allumée quand un compte est épinglé');
@@ -1122,7 +1098,7 @@ section('accountsOf / historyKey — la liste de comptes');
     checkEqual(quotaOf('claude', { providerMenuMetrics: { claude: 'claude:session' } }).kind, 'session', 'la fenêtre 5 h se relit');
     checkEqual(quotaOf('openai', {}).accountId, '', 'OpenAI sans épinglage : agrégat');
     const icons = dashboard('ICON_DESIGNS.map(d=>d[0])');
-    check(icons.length === 11, 'onze styles d’icône proposés');
+    check(icons.length === 14, 'quatorze styles d’icône proposés');
     icons.forEach(id => { for (const rem of [null, 0, 0.5, 1]) {
       const svg = dashboard(`iconSvg('${id}',${rem},'#33A6FF',22)`);
       if (!svg.startsWith('<svg') || /NaN|undefined/.test(svg)) check(false, `${id} @${rem} : SVG valide`);
@@ -1130,31 +1106,28 @@ section('accountsOf / historyKey — la liste de comptes');
     check(true, 'chaque style se dessine à 0 %, 50 %, 100 % et sans donnée, sans NaN');
   }
 
-  section('popover — le compte le plus contraint, nommé');
-  const picked = menubar(`pickAccount(${JSON.stringify([perso, pro])},'claude:weekly')`);
-  checkEqual(picked?.label, 'Pro', 'le popover retient le compte le plus contraint');
-  const block = menubar(`provider('claude','Claude',${JSON.stringify([perso, pro])},'claude:weekly')`);
-  check(block.includes('>Pro<'), 'et le nomme, puisqu’il y en a plusieurs');
-  check(!menubar(`provider('claude','Claude',${JSON.stringify([perso])},'claude:weekly')`).includes('<select'),
-        'compte unique : pas de sélecteur');
+  section('popover — tous les comptes, nommés');
+  const block = menubar(`accountsView(${JSON.stringify([perso, pro])})`);
+  check(block.includes('>Pro<') && block.includes('>Perso<'), 'chaque compte est nommé sur le calendrier');
+  check(!menubar(`accountsView(${JSON.stringify([perso])})`).includes('bar-pick'), 'compte unique : pas de sélecteur');
 
   section('aucun compte — l’app le dit au lieu de rester muette');
   const empty = JSON.stringify({ accounts: [], history: [], updatedAt: 0, accountLimit: 5 });
   check(dashboard(`overview(${empty})`).includes('Ajouter un compte'), 'la vue Volumes invite à en ajouter un');
   check(dashboard(`connectionsView(${empty})`).includes('Aucun compte'), 'la vue Connexions le dit aussi');
-  check(menubar(`provider('openai','OpenAI',[],'openai:weekly')`).includes("send('addAccount',{provider:'openai'})"), 'le popover propose l’ajout');
+  check(menubar('accountsView')([]).includes("send('addAccount',{provider:'openai'})"), 'le popover propose l’ajout');
 
   section('compte non connecté — le bouton nomme une action réelle');
   {
     // Un gabarit imbriqué peut émettre « ${action} » littéralement au lieu de l'interpoler : le
     // bouton reste visible, et n'appelle rien.
     const sansCookie = { ...claudeAccount('a', 'Perso', []), cookieConfigured: false, orgId: '' };
-    const html = menubar(`provider('claude','Claude',${JSON.stringify([sansCookie])},'claude:weekly')`);
+    const html = menubar(`accountsView(${JSON.stringify([sansCookie])})`);
     check(!html.includes('${'), 'aucune interpolation non résolue dans le HTML émis');
-    check(html.includes(`send('connectClaudeWeb',{accountId:'${sansCookie.accountId}'})`),
+    check(html.includes(`data-id="${sansCookie.accountId}" onclick="send('connectClaudeWeb',{accountId:this.dataset.id})"`),
           'le bouton cible l’action et le compte');
     const openaiVierge = { ...openAIAccount(3, 'Boulot', []), connected: false };
-    check(menubar(`provider('openai','OpenAI',${JSON.stringify([openaiVierge])},'openai:weekly')`).includes(`send('loginOpenAI',{accountId:'${openaiVierge.accountId}'})`),
+    check(menubar(`accountsView(${JSON.stringify([openaiVierge])})`).includes(`data-id="${openaiVierge.accountId}" onclick="send('loginOpenAI',{accountId:this.dataset.id})"`),
           'côté OpenAI aussi');
   }
 }
@@ -1168,7 +1141,7 @@ section('Claude Code : source, connexion et fraîcheur');
   check(!waiting.includes('Coller le cookie')&&!waiting.includes('en direct'),'pas de cookie ou de direct pour le bridge');
   check(dashboard('claudePanel')({...a,stale:true,capturedAt:100}).includes('Mesure ancienne'),'snapshot ancien visible');
   check(dashboard('claudePanel')({...a,connected:false}).includes('Utiliser Claude Code'),'connexion Claude Code toujours disponible');
-  check(menubar(`provider('claude','Claude',${JSON.stringify([a])},'claude:weekly')`).includes('connecté · en attente'),'compte bridge reconnu connecté en barre des menus');
+  check(menubar(`accountsView(${JSON.stringify([a])})`).includes('connecté · en attente'),'compte bridge reconnu connecté en barre des menus');
 }
 
 section('Disponibilité : fraîcheur, fenêtres comparables et quotas non cumulés');
@@ -1196,7 +1169,7 @@ section('Disponibilité : fraîcheur, fenêtres comparables et quotas non cumul�
   const errored={...account,label:'Erreur',error:'boom',windows:[{windowId:'seven_day',label:'7 jours',usedPercent:1,resetsAt:soon-60}]};
   const none={...account,label:'Vide',windows:[]};
   const fleet=[none,errored,busy,idle,{...account,label:'Proche',windows:[{windowId:'five_hour',label:'5 h',usedPercent:5,resetsAt:future},{windowId:'seven_day',label:'7 jours',usedPercent:60,resetsAt:soon+60}]}];
-  const popupOrder=[...menubar('accountList')(fleet).matchAll(/<span title="([^"]*)"/g)].map(m=>m[1]);
+  const popupOrder=[...menubar('accountsView')(fleet).matchAll(/<span class="k app" title="([^"]*)"/g)].map(m=>m[1]);
   checkEqual(popupOrder,dashboard('sortedAccounts')(fleet,'reset').map(a=>a.label),'popover et tableau de bord ordonnent les comptes à l’identique (renouvellement)');
 }
 section('Projection d’épuisement : « À sec vers … »');
@@ -1205,7 +1178,8 @@ section('Projection d’épuisement : « À sec vers … »');
   const line=menubar('exhaustLine'),dash=dashboard('exhaustLine');
   const ok=line(w(now+3600,now+7200));
   check(/^<div class="exhaust">À sec vers .+<\/div>$/.test(ok),'popup : « À sec vers … » quand l’épuisement précède le renouvellement');
-  check(/À sec vers .*\d+ h/.test(ok),'popup : jour abrégé et heure, sans minutes');
+  check(/À sec vers \S+ \d+( h)?</.test(plain(ok)),  // l’ICU de certaines versions de Node omet le « h »
+   'popup : jour abrégé et heure, sans minutes');
   check(dash(w(now+3600,now+7200)).includes('À sec vers '),'tableau de bord : même ligne');
   checkEqual(line(w(now+7300,now+7200)),'','épuisement après le renouvellement : rien');
   checkEqual(line(w(now-60,now+7200)),'','projection périmée : rien');
@@ -1218,7 +1192,7 @@ section('Popup : capot fermé démarrable directement');
   checkEqual(strip(undefined),'','sans donnée : rien');
   checkEqual(strip({available:false,authorized:false}),'','service indisponible : rien à proposer');
   const idle=strip({authorized:true,active:false});
-  check(idle.includes("startLid()")&&idle.includes('Démarrer')&&idle.includes('>120<'),'autorisé et inactif : durées et bouton Démarrer');
+  check(idle.includes("startLid()")&&idle.includes('Démarrer')&&idle.includes('>2 h<'),'autorisé et inactif : durées et bouton Démarrer');
   check(/seg on[^>]*aria-pressed="true"[^>]*setLidMinutes\(30\)/.test(idle),'durée par défaut 30 min sélectionnée');
   const run=strip({authorized:true,active:true,remainingSeconds:2520});
   check(run.includes('42 min restantes')&&run.includes("send('stopLidMode')")&&!run.includes('startLid()'),'actif : temps restant et arrêt, pas de démarrage');
@@ -1235,7 +1209,7 @@ section('Popup : capot fermé démarrable directement');
 }
 section('Réglages : espacement système des icônes');
 {
-  const render=prefs=>dashboard('settingsView')({prefs,accounts:[]},'appearance');
+  const render=prefs=>dashboard('settingsView')({prefs,accounts:[]},'menubar');
   const labels=html=>[...html.slice(html.indexOf('data-layout="system-spacing"')).matchAll(/<button class="seg [^"]*"[^>]*>([^<]+)<\/button>/g)].map(m=>m[1]).slice(0,3);
   const active=html=>[...html.slice(html.indexOf('data-layout="system-spacing"')).matchAll(/<button class="seg on"[^>]*>([^<]+)<\/button>/g)].map(m=>m[1]).slice(0,1);
   const def=render({});
@@ -1259,7 +1233,7 @@ section('Capot fermé : mode constant réservé aux MacBook Air');
   check(!pro.includes('∞')&&!pro.includes('setLidMinutes(0)'),'Pro : aucune option constante');
   const air=strip({authorized:true,active:false,fanlessMac:true});
   check(air.includes('∞')&&air.includes('setLidMinutes(0)')&&air.includes('tant que la batterie dépasse 30'),'Air : option ∞ avec son explication');
-  check(air.includes('>15<')&&air.includes('>120<'),'Air : les durées restent proposées');
+  check(plain(air).includes('>15 min<')&&air.includes('>2 h<'),'Air : les durées restent proposées');
   const running=strip({authorized:true,active:true,constant:true,fanlessMac:true,remainingSeconds:0});
   check(running.includes('Constant · jusqu’à 30 % de batterie')&&running.includes("send('stopLidMode')")&&!running.includes('0 min'),'Air : session constante affichée sans compte à rebours');
   menubar('window.sent=[]; window.webkit={messageHandlers:{native:{postMessage:m=>window.sent.push(m)}}}');
@@ -1315,14 +1289,14 @@ section('Réglages : mises à jour automatiques');
   check(off.includes('Version 0.9.0')&&off.includes('Indisponible')&&!off.includes('Mises à jour automatiques'),'build sans Sparkle : version seule, aucun bouton inutile');
   const on=dashboard('updateSettings')({updates:{available:true,automatic:true,version:'0.9.0'}});
   check(on.includes("send('checkForUpdates')")&&on.includes("send('toggleAutoUpdates')"),'build avec Sparkle : recherche et interrupteur');
-  check(/button class="button on"[^>]*toggleAutoUpdates/.test(on),'interrupteur affiché actif quand les mises à jour sont automatiques');
+  check(/class="switch on" role="switch" aria-checked="true"[^>]*toggleAutoUpdates/.test(on),'interrupteur affiché actif quand les mises à jour sont automatiques');
 }
 section('Réglages › Affichage — taille et espacement des icônes');
 {
-  const rowOf=(html,field)=>html.split('<div class="layout-row"').find(r=>r.startsWith(` data-layout="${field}"`))?.split('</section>')[0]||'';
+  const rowOf=(html,field)=>html.split('<div class="sub-row layout-row"').find(r=>r.startsWith(` data-layout="${field}"`))?.split('</section>')[0]||'';
   const activeLabels=(html,field)=>[...rowOf(html,field).matchAll(/<button class="seg on"[^>]*>([^<]+)<\/button>/g)].map(m=>m[1]);
   const allLabels=(html,field)=>[...rowOf(html,field).matchAll(/<button class="seg [^"]*"[^>]*>([^<]+)<\/button>/g)].map(m=>m[1]);
-  const render=prefs=>dashboard('settingsView')({prefs,accounts:[]},'appearance');
+  const render=prefs=>dashboard('settingsView')({prefs,accounts:[]},'menubar');
   const def=render({});
   check(def.includes('Taille et espacement des icônes'),'section présente dans Affichage');
   check(def.includes('Ne change que les icônes de Status ; l’espacement général des icônes de la barre des menus est un réglage de macOS.'),'description : l’espacement général est un réglage macOS');
@@ -1342,26 +1316,36 @@ section('Réglages › Affichage — taille et espacement des icônes');
   for(const v of [0.85,1,1.15,1.25]) check(def.includes(`send('setMenuBarIconLayout',{scale:${v}})`),`bouton de taille ${v} → setMenuBarIconLayout`);
   for(const v of [-15,-12,-8,0,4,8,14]) check(def.includes(`send('setMenuBarIconLayout',{spacing:${v}})`),`bouton d’espacement ${v} → setMenuBarIconLayout`);
   const source=readFileSync(join(root,'Resources','dashboard.html'),'utf8');
-  const css=source.slice(source.indexOf('.layout-rows{'),source.indexOf('.theme-swatch-grid{'));
-  check(css.length>0&&!/#[0-9a-fA-F]{3,8}\b/.test(css),'CSS de la section : aucun hexadécimal en dur');
-  const en=sandboxFor('dashboard.html','en')('settingsView')({prefs:{menuBarIconScale:1.15},accounts:[]},'appearance');
+  check(!/#[0-9a-fA-F]{3,8}\b/.test(readFileSync(join(root,'Resources','dashboard.css'),'utf8').replace(/^\.wc-swatch\.custom\{.*$/m,'')),'dashboard.css : aucun hexadécimal en dur hors du nuancier');
+  const en=sandboxFor('dashboard.html','en')('settingsView')({prefs:{menuBarIconScale:1.15},accounts:[]},'menubar');
   check(en.includes('Icon size and spacing')&&/<button class="seg on"[^>]*>Large<\/button>/.test(en),'anglais : section et segment actif');
 }
 section('Réglages regroupés, connexions compactes et données conditionnelles');
 {
   const fable={...claudeAccount('a','Perso',[]),windows:[{windowId:'seven_day_scoped_fable',label:'Fable',usedPercent:10,resetsAt:9999999999}]};
   const data={prefs:{notificationsAuthorized:false},accounts:[fable,claudeAccount('b','Pro',[])]};
-  const quotas=dashboard('settingsView')(data,'quotas');
-  check(!dashboard('settingsView')(data,'appearance').includes('Claude Fable'),'jauge Fable retirée');
+  const page=(id,extra={})=>{const d={...data,...extra,prefs:{...data.prefs,...extra.prefs,iconFamilies:[{id:'glyph',src:'data:image/png;base64,AAAA'}],updates:{available:true,version:'1'}}};dashboard(`appData=${JSON.stringify(d)}`);const html=dashboard(`${id==='overview'?'overview':id==='displays'?'displaysView':id==='tools'?'toolsView':id==='monitor'?'(d=>monitorView())':`(d=>settingsView(d,'${id}'))`}(appData)`);dashboard('appData=null');return html;};
+  check(!page('menubar').includes('Claude Fable'),'jauge Fable retirée');
   check(!dashboard('accountBlock')(fable,[]).includes('Fable'),'aucun compteur Fable');
-  const accountsTab=dashboard('settingsView')(data,'accounts');
-  check(accountsTab.includes("send('addAccount',{provider:'claude'})")&&accountsTab.includes("send('refresh')"),'les comptes (ex-Connexions) sont dans Réglages');
-  check(!dashboard('settingsView')(data,'system').includes("send('addAccount'"),'et seulement dans leur catégorie');
-  check(!quotas.includes('Piloter la luminosité au clavier'),'raccourcis séparés des quotas');
-  check(dashboard('settingsView')(data,'shortcuts').includes('Piloter la luminosité au clavier'),'raccourcis restent accessibles');
-  check(dashboard('settingsView')(data,'alerts').includes('Quota entamé'),'alertes conservées');
-  check(dashboard('settingsView')(data,'system').includes('Lancer au démarrage'),'système conserve le démarrage');
-  check(dashboard('settingsView')(data,'appearance').includes('Thème'),'apparence conserve les thèmes');
+  // Chaque commande vit sur une seule page, celle de ce qu'elle règle.
+  const HOME={setTheme:'general',setLanguage:'general',toggleLaunchAtLogin:'general',checkForUpdates:'general',toggleAutoUpdates:'general',
+    addAccount:'accounts',addApiAccount:'accounts',setQuotaRefreshInterval:'accounts',setApiRefreshInterval:'accounts',
+    setMenuBarWidget:'menubar',setMenuBarIconLayout:'menubar',setSystemMenuBarSpacing:'menubar',setWidgetPopupMode:'menubar',setProviderMenuIconStyle:'menubar',applyIconFamily:'menubar',setMenuBarFont:'menubar',setQuotaDetail:'menubar',toggleHoverPopover:'menubar',toggleGlobalShortcut:'menubar',
+    setAlert:'alerts',toggleBrightnessKeys:'displays',toggleExtraDimming:'displays',toggleMonitorInBackground:'monitor',setMetricsInterval:'monitor',
+    toggleAwake:'tools',setLidAuto:'tools',cleanRam:'tools',toggleKeyboardLock:'tools',exportHistoryCSV:'overview'};
+  const now=Date.now()/1000,key=dashboard(`historyKey(${JSON.stringify({provider:'claude',accountId:'x'})},{windowId:'seven_day'})`);
+  const rich={accounts:[{...claudeAccount('x','Un',[{windowId:'seven_day',label:'7 jours',durationMinutes:10080,usedPercent:10,resetsAt:now+90000}]),accountId:'x'}],history:[1,2,3].map(n=>({t:now-n*3600,p:{[key]:n}})).reverse()};
+  const pages=Object.fromEntries(['overview','monitor','displays','tools','general','accounts','menubar','alerts'].map(id=>[id,page(id,rich)]));
+  for(const [action,home] of Object.entries(HOME))
+    checkEqual(Object.keys(pages).filter(id=>pages[id].includes(`'${action}'`)),[home],`${action} : une seule place, ${home}`);
+  check(['startFanBoost','stopFanBoost','authorizeLidMode'].every(a=>!pages.monitor.includes(a)),'Moniteur mesure, Outils commande');
+  const navHTML=readFileSync(join(root,'Resources','dashboard.html'),'utf8'),views=[...navHTML.matchAll(/<button[^>]*data-view="(\w+)"/g)].map(m=>m[1]);
+  checkEqual(views,['overview','monitor','displays','tools','general','accounts','menubar','alerts'],'menu : huit pages à plat, dans l’ordre des groupes');
+  check(views.every(v=>navHTML.includes(`<section class="view${v==='overview'?' active':''}" id="${v}">`)),'menu : chaque entrée a sa page');
+  dashboard("goToView('connections')");checkEqual(dashboard('currentView'),'accounts','ancien lien « Connexions » : Comptes');
+  dashboard("goToView('settings')");checkEqual(dashboard('currentView'),'general','ancien lien « Réglages » : Général');
+  dashboard("goToView('inconnue')");checkEqual(dashboard('currentView'),'general','page inconnue ignorée');
+  dashboard("goToView('overview')");
   check(dashboard('notificationsNotice')(data).includes("send('openNotificationSettings')"),'lien explicite vers les notifications');
   checkEqual(dashboard('notificationsNotice')({prefs:{notificationsAuthorized:true}}),'','pas de fausse alerte quand les notifications fonctionnent');
   const conn=dashboard('claudePanel')({...fable,claudeSource:'code',connected:true});
@@ -1377,23 +1361,26 @@ section('Coût partiel pour les deux fournisseurs');
   for(const id of ['claude','openai']){
     const html=dashboard('providerCostTotal')(id);
     check(html.includes('estimation partielle')&&html.includes('sans tarif'),'volumes exclus signalés pour '+id);
-    check(html.includes('pas une facture'),'nature de l’estimation pour '+id);
+    check(html.includes('class="total"')&&!html.includes('button'),'un groupe de lignes par fournisseur, sans commande répétée pour '+id);
   }
+  const costs=dashboard('costSection')();
+  checkEqual([(costs.match(/<table/g)||[]).length,(costs.match(/exportCostsCSV/g)||[]).length,(costs.match(/pas une facture/g)||[]).length],[1,1,1],'coûts : un seul tableau, un seul export, une seule mise en garde');
+  check(/OpenAI[\s\S]*Claude/.test(costs),'coûts : les deux fournisseurs');
 }
 section('Popup : jauges, sous-quotas, sélecteurs et état inconnu');
 {
   const windows=[{windowId:'weekly',durationMinutes:10080,label:'Semaine',usedPercent:25,resetsAt:9999999999},{windowId:'spark',durationMinutes:10080,label:'Spark',usedPercent:15,resetsAt:9999999999}];
   const one=openAIAccount(1,'Boulot',windows),two=openAIAccount(2,'Personnel',windows);
-  const html=menubar('provider')('openai','OpenAI',[one,two],'openai:weekly');
+  const metric=v=>()=>v,html=menubar('accountsView')([one,two],metric('openai:weekly'));
   check(html.includes('role="meter"')&&plain(html).includes('75 % restant'),'jauge principale et restant');
   check(!html.includes('Spark')&&!html.includes('85 % restant'),'jauge Spark masquée dans le popup');
   checkEqual(dashboard('windowsFor')('openai',one).length,1,'listing OpenAI : seule la jauge générale reste');
   checkEqual(dashboard('weeklySeriesFor')({accounts:[one]}).length,1,'historique visuel : Spark exclu');
-  check(html.includes('Compte OpenAI')&&html.includes('Personnel'),'choix de tous les comptes du fournisseur');
+  check(html.includes('Boulot')&&html.includes('Personnel'),'tous les comptes sur le calendrier');
   check(html.includes('Renouvellement'),'réinitialisation près des jauges');
-  checkEqual(menubar('quotaRail')(null),'','aucune jauge inventée sans valeur');
-  check(menubar('quotaRail')({usedPercent:95,label:'Semaine'}).includes('var(--danger)'),'quota critique en couleur d’alerte');
-  check(!menubar('provider')('openai','OpenAI',[{...one,windows:windows.map(w=>({...w,resetsAt:1}))}],'openai:weekly').includes('role="meter"'),'fenêtres expirées masquées dans le popup');
+  checkEqual(menubar('quotaRing')(null),'','aucune jauge inventée sans valeur');
+  check(menubar('quotaRing')({usedPercent:95,label:'Semaine'},'var(--blue)',15,2.5).includes('var(--crit)'),'quota critique en couleur d’alerte');
+  check(!menubar('accountsView')([{...one,windows:windows.map(w=>({...w,resetsAt:1}))}]).includes('role="meter"'),'fenêtres expirées masquées dans le popup');
   menubar(`lastData=${JSON.stringify({accounts:[one,two],updatedAt:0})}`);
   menubar('window.sent=[]; window.webkit={messageHandlers:{native:{postMessage:m=>window.sent.push(m)}}}');
   menubar(`selectPopupAccount('openai','${two.accountId}')`);
@@ -1402,17 +1389,35 @@ section('Popup : jauges, sous-quotas, sélecteurs et état inconnu');
   checkEqual(menubar('window.sent.length'),1,'sélection inconnue ignorée');
   menubar(`selectPopupAccount('claude','${two.accountId}')`);
   checkEqual(menubar('window.sent.length'),1,'sélection appartenant à un autre fournisseur ignorée');
-  check(menubar('provider')('openai','OpenAI',[one,two],`acct:openai:${two.accountId}:weekly`).includes(`value="${two.accountId}" selected`),'choix persisté reflété dans le sélecteur au prochain rendu');
+  const bar=(value)=>{menubar(`chosenAccount='${two.accountId}'`);return menubar('accountsView')([one,two],metric(value)).split('bar-pick')[1]||''};
+  check(new RegExp(`aria-pressed="true"[^>]*data-id="${two.accountId}"`).test(bar(`acct:openai:${two.accountId}:weekly`)),'compte épinglé dans la barre : reflété au prochain rendu');
+  check(/aria-pressed="true"[^>]*data-id=""/.test(bar('openai:weekly')),'réglage automatique reflété');
+  checkEqual(menubar('accountsView')([one],metric('openai:weekly')).includes('bar-pick'),false,'un seul compte du fournisseur : aucun choix à proposer');
+  menubar('chosenAccount=null');
   // Liste compacte de tous les comptes
   const tue=new Date(2099,0,1);while(tue.getDay()!==2)tue.setDate(tue.getDate()+1);
   const at=offset=>new Date(tue.getFullYear(),tue.getMonth(),tue.getDate()+offset,12).getTime()/1000;
   const dated=(n,label,used,offset)=>openAIAccount(n,label,[{windowId:'weekly',durationMinutes:10080,label:'Semaine',usedPercent:used,resetsAt:at(offset)}]);
-  const list=plain(menubar('accountList')([dated(1,'Jeudi',13,2),dated(2,'Vendredi',9,3),dated(3,'Mardi',67,0)]));
+  const list=plain(menubar('accountsView')([dated(1,'Jeudi',13,2),dated(2,'Vendredi',9,3),dated(3,'Mardi',67,0)]));
   check(/Mardi.*33 %.*Jeudi.*87 %.*Vendredi.*91 %/.test(list),'liste compacte : % restants, par prochain renouvellement');
-  checkEqual((menubar('accountList')([dated(1,'Jeudi',13,2),dated(2,'Vendredi',9,3)]).match(/role="meter"/g)||[]).length,2,'liste compacte : une jauge par compte');
-  check(/width:87%/.test(menubar('accountList')([dated(1,'Jeudi',13,2),dated(2,'Vendredi',9,3)])),'liste compacte : la jauge représente le restant');
-  checkEqual(menubar('accountList')([one]),'','un seul compte : pas de liste');
-  check(plain(menubar('accountList')([{...one,connected:false},two])).includes('—'),'compte sans mesure : tiret');
+  const two2=menubar('accountsView')([dated(1,'Jeudi',13,2),dated(2,'Vendredi',9,3)]);
+  checkEqual((two2.split('class="lane')[0].match(/role="meter"/g)||[]).length,1,'cadran : une jauge, celle du compte choisi');
+  checkEqual((two2.match(/class="tube"[^>]*role="meter"/g)||[]).length,2,'calendrier : une jauge par compte');
+  check(/aria-valuenow="87"/.test(two2),'calendrier : la jauge représente le restant');
+  const toolIds=(tl,data)=>menubar('toolList')(tl,data).map(x=>x.id);
+  checkEqual(toolIds({lidMode:{authorized:true}},{prefs:{}}),['awake','lid','fan','care','system'],'outils : un bouton par outil disponible');
+  checkEqual(toolIds({lidMode:{available:false,fanlessMac:true}},{prefs:{menuBarWidgets:['cpu']},displays:[{available:true}]}),['awake','displays','care'],'outils : ni capot ni ventilateurs sans matériel ; jauges retirées quand une icône système existe');
+  menubar('for(const k in timers)delete timers[k]');
+  menubar('timers.lid={total:1800,live:false}');
+  const ringOf=sec=>menubar('toolList')({lidMode:{authorized:true,active:true,remainingSeconds:sec}},{prefs:{}}).find(x=>x.id==='lid');
+  checkEqual([Math.round(ringOf(1440).share),ringOf(1440).label],[80,'24 min'],'minuterie : l’anneau est la part de temps restante');
+  menubar('toolList')({lidMode:{authorized:true,active:false}},{prefs:{}});
+  checkEqual(Math.round(ringOf(600).share),100,'minuterie lancée ailleurs : repart de la plus longue durée observée');
+  const care=menubar('carePanel')({ramClean:{status:'done',freedBytes:1932735283},keyboardLock:{state:'locked'}});
+  check(plain(care).includes('1,8 Go libérés')&&care.includes('Déverrouiller')&&care.includes("send('cleanRam')")&&care.includes("send('toggleKeyboardLock')"),'entretien : résultat, mémoire et clavier');
+  const awake=menubar('awakePanel')({awake:{active:true},sleep:{groups:[{name:'Claude'}]}});
+  check(awake.includes('aria-checked="true"')&&awake.includes("send('toggleAwake')")&&awake.includes('Veille retenue par Claude'),'éveillé : interrupteur et apps qui retiennent la veille');
+  check(plain(menubar('accountsView')([{...one,connected:false},two])).includes('—'),'compte sans mesure : tiret');
 }
 
 const webClaude = {provider:'claude',accountId:'web-test',label:'Web',claudeSource:'web',connected:true,cookieConfigured:false,orgId:'org',capturedAt:Math.floor(Date.now()/1000),windows:[]};
@@ -1432,7 +1437,8 @@ check(!lidSettings({tools:{lidMode:{authorized:true}}}).includes('40 °C'),'seui
 check(lidSettings({tools:{lidMode:{active:true,remainingSeconds:600}}}).includes('Arrêter maintenant'),'session active stoppable');
 check(lidSettings({tools:{lidMode:{unconfirmed:true,active:true}}}).includes('État à vérifier'),'perte de connexion ne prétend pas active');
 check(lidSettings({tools:{lidMode:{restorationPending:true}}}).includes('Arrêter et restaurer'),'restauration en attente visible');
-check(dashboard('settingsView')({prefs:{},accounts:[],tools:{lidMode:{}}},'system').includes('Continuer capot fermé'),'réglage disponible dans Système');
+check(dashboard('toolsView')({prefs:{},accounts:[],tools:{lidMode:{}}}).includes('Continuer capot fermé'),'capot fermé disponible dans Outils');
+check(!dashboard('toolsView')({prefs:{},accounts:[],tools:{lidMode:{fanlessMac:true}}}).includes('Ventilateurs'),'MacBook Air : pas de ventilateurs dans Outils');
 check(menubar('tools')({lidMode:{active:true,remainingSeconds:61}}).includes('capot · 2 min'),'popup affiche durée restante');
 check(!lidSettings({tools:{lidMode:{authorized:true}}}).includes('disabled'),'pas de dépendance à une sonde pour démarrer');
 
@@ -1489,7 +1495,7 @@ section('widget.html — pilotage des ventilateurs (Auto / Courbe / Manuel)');
   const snap = (f, lv = 1) => ({ families: [{ id: 'sensors', now: { tempC: 70, thermalState: 0, fan0: 2345 }, series: { tempC: [60, 65, 70] } }],
     prefs: { theme: 'neon', detail: { temperature: lv }, fanMode: f.mode, fanCurvePreset: f.preset }, fan: f });
   const show = (f, lv) => { wf(`metrics=${JSON.stringify(snap(f, lv))};widgetId='temperature'`); return plain(wf('renderTemperature()')); };
-  const seg = html => (html.match(/class="w-seg w-fm"[\s\S]*?<\/div>/) || [''])[0];
+  const seg = html => (html.match(/class="p-seg w-fm"[\s\S]*?<\/div>/) || [''])[0];
 
   let html = show(fan());
   check(noJunk(html), 'Auto : aucun NaN/undefined/null');
@@ -1568,7 +1574,7 @@ section('widget.html — pilotage des ventilateurs (Auto / Courbe / Manuel)');
 }
 section('Popup : crédits du compte sélectionné');
 {
-  const render=menubar('provider'),credits=menubar('extraCredits');
+  const render=(id,name,accounts,metric)=>menubar('extraCredits')(accounts.find(a=>metric.includes(a.accountId))),credits=menubar('extraCredits');
   const one={...openAIAccount(1,'Boulot',[]),extraCredits:{status:'known',unit:'credits',balance:125.5}};
   const two={...openAIAccount(2,'Personnel',[]),extraCredits:{status:'known',unit:'credits',balance:42}};
   const first=render('openai','OpenAI',[one,two],`acct:openai:${one.accountId}:weekly`);
@@ -1597,11 +1603,130 @@ section('thèmes — THEMES, Status.m et feuilles CSS synchronisés');
     try { css += readFileSync(join(root, 'Resources', 'themes', id + '.css'), 'utf8'); } catch {}
     check(id === 'blueprint' || css.includes(`[data-theme="${id}"]`), `${id} : jetons [data-theme="${id}"] présents`);
   }
-  for (const page of ['dashboard.html', 'menubar.html', 'widget.html']) {
+  for (const page of ['dashboard.html']) {
     const html = readFileSync(join(root, 'Resources', page), 'utf8');
     for (const id of ids.filter(i => ['blueprint','phosphore','synthwave','circuit','holograme','ion','moderne','dark','neon','bento','widget'].includes(i)))
       check(html.includes(`themes/${id}.css`), `${page} charge themes/${id}.css`);
   }
+  for (const page of ['menubar.html', 'widget.html']) {
+    const html = readFileSync(join(root, 'Resources', page), 'utf8');
+    check(html.indexOf('themes.css') < html.indexOf('popup.css') && html.indexOf('popup.css') < html.indexOf('popup-themes.css'), `${page} : habillage commun, puis déclinaisons`);
+    check(!/themes\/[a-z]+\.css/.test(html), `${page} : aucune feuille du tableau de bord, faite pour une autre structure`);
+    check(!/(?:color|background|fill|stroke):\s*#[0-9a-f]{3,8}/i.test(html), `${page} : aucune couleur en dur, tout vient de popup.css`);
+  }
+}
+
+// Chaque thème a son popup ; « modern » est l'habillage de base. Les jetons de base sont tous redéfinis,
+// sinon un thème clair hériterait d'un texte ou d'un filet du mode sombre.
+section('popups — une déclinaison par thème');
+{
+  const skins = readFileSync(join(root, 'Resources', 'popup-themes.css'), 'utf8'), base = readFileSync(join(root, 'Resources', 'popup.css'), 'utf8');
+  const tokens = [...base.slice(base.indexOf('--bg:'), base.indexOf('@media')).matchAll(/(--[a-z]+):/g)].map(m => m[1]);
+  check(tokens.length === 15, `${tokens.length} jetons de base`);
+  for (const id of dashboard('THEMES.map(t=>t.id)').filter(i => i !== 'modern')) {
+    const block = (skins.match(new RegExp(`html\\[data-theme="${id}"\\]\\{([^}]*)\\}`)) || [])[1] || '';
+    const missing = tokens.filter(k => !block.includes(k + ':'));
+    check(block && !missing.length && /color-scheme:/.test(block), `${id} : tous les jetons redéfinis ${missing.join(' ')}`);
+    // Lisibilité d'abord : police système partout, à chasse fixe pour les deux thèmes de terminal.
+    checkEqual((block.match(/--font:([^;]*)/) || [])[1], ['phosphore', 'circuit'].includes(id) ? 'ui-monospace,Menlo,monospace' : undefined, `${id} : aucune police décorative`);
+    check(new RegExp(`html\\[data-theme="${id}"\\] \\.p-c`).test(skins), `${id} : cartes propres au thème`);
+  }
+  check(!/font-family|font-style|(?<!-)font:|text-transform/.test(skins), 'un thème ne change ni police, ni style, ni casse');
+  const sizes = new Set(['popup.css', 'quota-view.css', 'widget.html', 'menubar.html'].flatMap(f => [...readFileSync(join(root, 'Resources', f), 'utf8').matchAll(/font-size:([\d.]+)px/g)].map(m => m[1])));
+  checkEqual([...sizes].sort((x, y) => x - y), ['10', '11', '13', '15', '22', '28'], 'popups : six tailles de texte, pas une de plus');
+  const windowCss = readFileSync(join(root, 'Resources', 'dashboard.css'), 'utf8');
+  const windowSizes = new Set([...windowCss.matchAll(/(?:font-size:|font:)([\d.]+)px/g)].map(m => +m[1]));
+  checkEqual([...windowSizes].sort((x, y) => x - y), [11, 12, 13, 15, 22, 28], 'fenêtre : six tailles de texte');
+  for (const id of dashboard('THEMES.map(t=>t.id)')) {
+    const css = readFileSync(join(root, 'Resources', 'themes', id + '.css'), 'utf8');
+    check(!/font-family|(?<!-)font:|text-transform|letter-spacing|grid-template|position:/.test(css), `${id} : couleurs et matière seulement`);
+    check(css.includes(`--font:${['phosphore', 'circuit'].includes(id) ? 'ui-monospace' : '-apple-system'}`), `${id} : police système`);
+  }
+  // Le thème « modern » du tableau de bord et les popups partagent les mêmes couleurs.
+  const modern = readFileSync(join(root, 'Resources', 'themes', 'modern.css'), 'utf8');
+  for (const [k, v] of [['--bg', '#1f1f21'], ['--accent', '#3b7cf7'], ['--green', '#6bba50']]) check(base.includes(`${k}:${v}`) && modern.includes(`${k}:${v}`), `modern : ${k} identique dans les popups et le tableau de bord`);
+  widget('document.querySelector = () => ({innerHTML:"", getBoundingClientRect:()=>({height:300, top:0})})');
+  widget('StatusWidget.show("cpu", ' + JSON.stringify({ ...richSnap, prefs: { theme: 'neon' } }) + ')');
+  checkEqual(widget('document.documentElement.dataset.theme'), 'neon', 'popup de widget : suit le thème choisi');
+  widget('StatusWidget.show("cpu", ' + JSON.stringify({ ...richSnap, prefs: {} }) + ')');
+  checkEqual(widget('document.documentElement.dataset.theme'), 'modern', 'sans thème : habillage de base');
+}
+
+section('popups — historique, accessoires, disques, actions');
+{
+  const at = (id, extra = {}, lv = 1) => { widget('metrics = ' + JSON.stringify({ ...richSnap, ...extra, prefs: { detail: { [id]: lv }, ...(extra.prefs || {}) } })); widget(`widgetId = "${id}"`); return plain(widget(RENDER[id])); };
+  const log = { cpu: Array.from({ length: 78 }, (_, i) => i < 10 ? -1 : i), tx: Array(78).fill(1000), rx: Array(78).fill(2000), temp: Array(78).fill(-1) };
+  setPanel({ ...wpanel, devices: [{ name: 'Trackpad <b>', percent: 9 }], ejectable: ['/Volumes/Data'], diskProcs: [{ name: 'Photos', path: '/Applications/Photos.app', rx: 2097152, tx: 0 }] });
+  check(/data-s="history"/.test(at('cpu', { log })) && /max 77 %/.test(at('cpu', { log })), '24 h : barres et maximum');
+  check(!/data-s="history"/.test(at('cpu')) && !/data-s="history"/.test(at('temperature', { log })), '24 h : rien sans historique, ni quand tout manque');
+  check(!/data-s="history"/.test(at('cpu', { log, prefs: { detail: { cpu: 1 }, panels: { cpu: { history: false } } } })), '24 h : section coupée dans les Réglages');
+  check(/↑ 1.000 <small class="u">o\/s/.test(at('network', { log })), '24 h réseau : crêtes des deux sens');
+  const sens = at('temperature');
+  check(/Trackpad &lt;b&gt;/.test(sens) && /class="v crit">9 %/.test(sens), 'accessoires : nom échappé, batterie faible en rouge');
+  const disk = at('disk');
+  check(/data-path="\/Volumes\/Data"/.test(disk) && count(disk, /⏏/g) === 1, 'disque : éjection proposée sur le seul volume externe');
+  check(/Photos/.test(disk) && /2,0 <small class="u">Mo/.test(disk), 'disque : lectures et écritures par app');
+  const net = at('network');
+  setPanel({ ...wpanel, net: { ...wpanel.net, primary: { ...wpanel.net.primary, rssi: -80, rate: 288.4, band: '5' } } });
+  check(/v warn" title="-80 dBm · 5 GHz">Signal faible · 288 Mb\/s/.test(at('network')), 'Wi-Fi : qualité, débit, détails en infobulle');
+  check(!/dBm/.test(net), 'Wi-Fi : rien d’inventé sans mesure');
+  // Bits : multiples de 1000, partout dans le popup Réseau, jamais sur la mémoire ou le disque.
+  check(/9,2 Mb\/s/.test(at('network', { bits: true })) && !/[KM]o\/s/.test(at('network', { bits: true })), 'débits en bits : 1 153 434 o/s = 9,2 Mb/s');
+  check(/Mo\/s/.test(at('disk', { bits: true })), 'débits du disque : toujours en octets');
+  // Actions
+  widget('window.__sent = []; setTimeout = () => {}; document.querySelector = () => ({innerHTML:"", getBoundingClientRect:()=>({height:0, top:0})})');
+  at('cpu'); check(count(widget('renderCPU()'), /onmousedown="pickApp/g) === 1, 'apps : seule une vraie app est cliquable, pas un démon');
+  widget('pickApp("/Applications/Safari.app")');
+  check(/>Quitter</.test(widget('renderCPU()')) && widget('window.__sent.length') === 0, 'clic sur une app : propose, ne quitte rien');
+  widget('appAction({parentNode:{dataset:{path:"/Applications/Safari.app"}}},"quit")');
+  checkEqual(widget('window.__sent'), [{ action: 'panelAppAction', path: '/Applications/Safari.app', op: 'quit' }], 'Quitter : une seule demande, pour cette app');
+  check(!/>Quitter</.test(widget('renderCPU()')), 'actions repliées ensuite');
+  widget('window.__sent = []; copyIP("192.168.1.2")');
+  checkEqual(widget('window.__sent'), [{ action: 'copyAddress', value: '192.168.1.2' }], 'copier une adresse IP');
+  widget('window.__sent = []; eject("/Volumes/Data"); eject("/Volumes/Data")');
+  checkEqual(widget('window.__sent.length'), 1, 'éjection : un double clic n’envoie qu’une demande');
+  setPanel({ ejectable: ['/Volumes/Data'] }); widget('StatusWidget.ejected({path:"/Volumes/Data",ok:false})');
+  check(/éjection refusée/.test(at('disk')), 'éjection refusée : signalée sur le bouton');
+  widget('ejecting = {}; metrics = {families:[{id:"cpu",now:{},series:{}}],prefs:{}}; widgetId = "battery"'); setPanel({});
+  // Repère de rythme : moitié de la semaine écoulée = trait à 50 %.
+  const now = Date.now() / 1000;
+  check(Math.abs(menubar('idealLeft')({ windowId: 'seven_day', durationMinutes: 10080, resetsAt: now + 302400 }) - 50) < 0.1, 'quota : repère à mi-parcours');
+  checkEqual(menubar('idealLeft')({ windowId: 'x', resetsAt: now + 100 }), null, 'quota : pas de repère sans durée connue');
+  const paced = menubar('accountsView')([{ accountId: 'O', provider: 'openai', connected: true, liveSource: true, label: 'O', windows: [{ windowId: 'seven_day', durationMinutes: 10080, usedPercent: 40, resetsAt: now + 302400 }] }]);
+  check(/class="pace"/.test(paced) && /rythme régulier/.test(paced), 'quota : trait et explication sur le cadran');
+  // Familles d'icônes et police
+  const png = 'data:image/png;base64,AAAA', famPrefs = { menuBarWidgets: ['cpu', 'memory'], menuBarWidgetConfig: { cpu: { shape: 'tube' }, memory: { shape: 'tube' } }, menuBarFont: 'condensed',
+    iconFamilies: ['glyph', 'stack', 'tube', 'capsule', 'column'].map(id => ({ id, src: png })).concat({ id: 'x', src: '"><img onerror=1>' }) };
+  const fam = dashboard('iconFamilyRow')(famPrefs);
+  checkEqual((fam.match(/class="family[ "]/g) || []).length, 5, 'familles : cinq cartes, un aperçu illisible est ignoré');
+  check(/class="family on" aria-pressed="true" onclick="send\('applyIconFamily',\{family:'tube'\}\)"/.test(fam) && !fam.includes('onerror'), 'familles : celle de tous les widgets est active');
+  check(!/class="family on"/.test(dashboard('iconFamilyRow')({ ...famPrefs, menuBarWidgetConfig: { cpu: { shape: 'tube' } } })), 'familles : aucune active si les widgets diffèrent');
+  check(/seg on" aria-pressed="true" onclick="send\('setMenuBarFont',\{value:'condensed'\}\)/.test(fam), 'police : choix reflété');
+  check(dashboard('Object.values(WIDGET_SHAPES).every(s=>["glyph","stack","tube","capsule","column"].every(f=>s.includes(f)))'), 'familles proposées pour chaque widget');
+  { const native = readFileSync(join(root, 'Native', 'StatusMenuBarWidgets.m'), 'utf8');
+    check(native.includes('TMIconFamilies(void) { return @[@"glyph", @"stack", @"tube", @"capsule", @"column"]; }') && native.includes(`TMMenuBarFontStyles(void) { return @[${dashboard('BAR_FONTS').map(f => `@"${f}"`).join(', ')}]; }`), 'familles et polices : mêmes listes côté natif'); }
+  // Popup des quotas : quatre niveaux
+  const qd = dashboard('quotaDetailRow');
+  checkEqual([qd({ quotaDetail: 0 }), qd({}), qd({ quotaDetail: 9 })].map(h => /aria-pressed="true" onclick="send\('setQuotaDetail',\{level:(\d)\}/.exec(h)[1]), ['0', '2', '2'], 'niveau du popup : reflété, standard par défaut');
+  { const acc = (id, label, usedPercent, days) => ({ accountId: id, provider: 'claude', claudeSource: 'web', connected: true, liveSource: true, label, billing: { status: 'known', nextAt: now + 9 * 86400, plan: 'max' },
+      windows: [{ windowId: 'seven_day', durationMinutes: 10080, label: '7 jours', usedPercent, resetsAt: now + days * 86400 }] });
+    const list = [acc('a', 'Un', 10, 2), acc('b', 'Deux', 60, 5)], at = l => menubar('accountsView')(list, () => null, l);
+    menubar('chosenAccount=null');
+    check(!/hero|lane/.test(at(0)) && (at(0).match(/class="mini"/g) || []).length === 2 && plain(at(0)).includes('90 %'), 'éclair : une ligne par compte, rien d’autre');
+    check(/class="hero"/.test(at(1)) && !at(1).includes('bar-pick'), 'résumé : cadran et calendrier');
+    check(at(2).includes('bar-pick'), 'standard : le détail du compte choisi en plus');
+    const history = [1, 2, 3].map(n => ({ t: now - n * 3600, p: { [menubar('StatusQuotaView').historyKey(list[0], list[0].windows[0])]: n } })).reverse();
+    const costs = { eurPerUsd: 0.9, claude: { periods: { d8: { total: 12, breakdown: [{ model: 'claude-opus-5-6', tokens: 2e6, cost: 12 }] } } } };
+    const full = plain(menubar('fullView')({ accounts: list, history, costs }));
+    check((full.match(/class="f-acct"/g) || []).length === 2 && full.includes('Facturation le') && full.includes('wk-svg') && full.includes('claude-opus-5-6'), 'complet : chaque compte, la courbe et les coûts');
+    check(!/NaN|undefined/.test(full + at(0) + at(1) + at(3)), 'niveaux : aucune valeur parasite');
+    checkEqual(plain(menubar('fullView')({ accounts: list })).includes('model-table'), false, 'complet : sans coûts reçus, pas de tableau vide');
+    checkEqual([0, 1, 2, 3].map(l => (menubar('depthPicker')(l).match(/class="on"/g) || []).length), [1, 2, 3, 4], 'pied : quatre crans, remplis jusqu’au niveau');
+    checkEqual([menubar('levelOf')({ prefs: { quotaDetail: 3 } }), menubar('levelOf')({ prefs: { quotaDetail: '3' } }), menubar('levelOf')({})], [3, 2, 2], 'niveau illisible : standard'); }
+  // Disposition iStat
+  check(dashboard("classicLayoutRow({menuBarWidgets:['cpu']})").includes("send('applyClassicLayout')"), 'réglage : disposition proposée');
+  checkEqual(dashboard("classicLayoutRow({widgetPopupMode:'separate',menuBarWidgets:['network','cpu','memory','temperature']})"), '', 'réglage : masqué quand elle est en place');
+  widget('metrics = ' + JSON.stringify(wsnap)); widget('widgetId = null'); setPanel(wpanel);
 }
 
 // ── Comptes API ─────────────────────────────────────────────────────────────
@@ -1644,7 +1769,7 @@ section('Veille — panneau Système et popup');
   const sleep = { disabled: false, warning: false, sleepMinutes: 10, onBattery: true, groups: [], hidden: [group('powerd', 9000)] };
   const render = (override = {}) => {
     dashboard(`appData={tools:{sleep:${JSON.stringify({ ...sleep, ...override })}}};sleepShowAll=false`);
-    return plain(dashboard('sleepSection()'));
+    return plain(dashboard('sleepHolders()'));
   };
   let html = render();
   check(html.includes('Rien ne retient la veille.'), 'aucun blocage : message rassurant');
@@ -1652,7 +1777,7 @@ section('Veille — panneau Système et popup');
   check(!html.includes('powerd') && html.includes('1 processus système de courte durée masqué'), 'le bruit est masqué et compté');
   check(html.includes('Tout afficher'), 'bouton « Tout afficher » quand du bruit est masqué');
   dashboard('sleepShowAll=true');
-  html = plain(dashboard('sleepSection()'));
+  html = plain(dashboard('sleepHolders()'));
   check(html.includes('powerd') && html.includes('Masquer le bruit'), '« Tout afficher » révèle le bruit');
   check(!render({ hidden: [] }).includes('Tout afficher'), 'pas de bouton sans bruit');
   check(render({ sleepMinutes: 0, onBattery: false }).includes('jamais · sur secteur'), 'veille « jamais » sur secteur');
@@ -1667,11 +1792,8 @@ section('Veille — panneau Système et popup');
   html = render({ disabled: true, warning: true });
   check(html.includes('SleepDisabled = 1') && html.includes('sudo pmset -a disablesleep 0'), 'SleepDisabled : avertissement et commande à lancer soi-même');
   check(!/onclick="[^"]*pmset/.test(html), 'la commande n’est qu’affichée, aucun bouton ne l’exécute');
-  checkEqual(dashboard('sleepNeedsAttention')({ warning: true, groups: [] }), true, 'avertissement : section mise en avant');
-  checkEqual(dashboard('sleepNeedsAttention')({ warning: false, groups: [] }), false, 'rien à signaler : section discrète');
-  checkEqual(dashboard('sleepNeedsAttention')(null), false, 'relevé absent');
   dashboard('appData={tools:{}}');
-  checkEqual(dashboard('sleepSection()'), '', 'relevé absent : pas de section');
+  checkEqual(dashboard('sleepHolders()'), '', 'relevé absent : pas de section');
 
   checkEqual(menubar('sleepStrip')({ sleep: { warning: false, groups: [] } }), '', 'popup : rien sans blocage');
   checkEqual(menubar('sleepStrip')({}), '', 'popup : rien sans relevé');

@@ -1,5 +1,6 @@
 #import "StatusI18n.h"
 #import "StatusMenuBarWidgets.h"
+#import <CoreText/CoreText.h>  // kNumberSpacingType
 
 #pragma mark - Catalogue
 
@@ -61,15 +62,33 @@ BOOL TMWidgetUsesAccounts(NSString *widgetId) {
 
 static NSNumber *TMNum(id value) { return [value isKindOfClass:NSNumber.class] ? value : nil; }
 
+// « 2,4 » plutôt que « 2.4 » hors anglais, comme dans les popups.
+static NSString *TMLocalDecimal(NSString *text) {
+    return [TMLanguage() isEqual:@"en"] ? text : [text stringByReplacingOccurrencesOfString:@"." withString:@","];
+}
+
 // Débit en octets/s → texte court (« 74 Ko/s »). Même échelle que les surfaces web.
+static BOOL TMRatesInBits;
+void TMSetNetworkRatesInBits(BOOL bits) { TMRatesInBits = bits; }
+
+// Bits par seconde, à la façon des opérateurs et d'iStat : multiples de 1000 (« 773 Kb/s »).
+NSString *TMFormatBitRate(double bytesPerSec) {
+    static const char *units[] = { "b/s", "Kb/s", "Mb/s", "Gb/s" };
+    double value = MAX(0, bytesPerSec) * 8;
+    int unit = 0;
+    while (value >= 1000 && unit < 3) { value /= 1000; unit++; }
+    return TMLocalDecimal([NSString stringWithFormat:unit && value < 10 ? @"%.1f %s" : @"%.0f %s", value, units[unit]]);
+}
+
 static NSString *TMFmtRate(double bytesPerSec) {
     const char *units[] = { "o/s", "Ko/s", "Mo/s", "Go/s" };
     int i = 0;
     double v = bytesPerSec;
     while (v >= 1024 && i < 3) { v /= 1024; i++; }
     if (i == 0) return [NSString stringWithFormat:@"%.0f %s", v, units[i]];
-    return [NSString stringWithFormat:(v < 10 ? @"%.1f %s" : @"%.0f %s"), v, units[i]];
+    return TMLocalDecimal([NSString stringWithFormat:(v < 10 ? @"%.1f %s" : @"%.0f %s"), v, units[i]]);
 }
+static NSString *TMNetworkRate(double bytesPerSec) { return TMRatesInBits ? TMFormatBitRate(bytesPerSec) : TMFmtRate(bytesPerSec); }
 
 // Durée en minutes → « 2 h 14 » / « 45 min ».
 static NSString *TMFmtMinutes(long long minutes) {
@@ -247,8 +266,8 @@ NSDictionary *TMWidgetReadout(NSString *widgetId, NSDictionary *snapshot) {
             for (NSNumber *sample in TMFamilySeries(snapshot, @"network", @"rxBytesPerSec"))
                 [rates addObject:@(round(100.0 * TMWidgetRateFraction(sample.doubleValue)))];
             r[@"series"] = rates;
-            r[@"primary"] = [@"↓ " stringByAppendingString:TMFmtRate(rx.doubleValue)];
-            r[@"secondary"] = [@"↑ " stringByAppendingString:TMFmtRate(tx.doubleValue)];
+            r[@"primary"] = [@"↓ " stringByAppendingString:TMNetworkRate(rx.doubleValue)];
+            r[@"secondary"] = [@"↑ " stringByAppendingString:TMNetworkRate(tx.doubleValue)];
             r[@"value"] = r[@"primary"];
         }
     } else if ([widgetId isEqual:@"temperature"]) {
@@ -354,7 +373,7 @@ NSArray<NSString *> *TMWidgetElementKeys(NSString *widgetId) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         elements = @{
-            @"cpu":         @[@"curve", @"perf", @"eff", @"user", @"system"],
+            @"cpu":         @[@"curve", @"super", @"perf", @"eff", @"user", @"system"],
             @"memory":      @[@"curve", @"app", @"wired", @"compressed", @"cache"],
             @"gpu":         @[@"curve", @"renderer", @"tiler"],
             @"network":     @[@"down", @"up"],
@@ -652,7 +671,7 @@ static NSImage *TMDrawRingValue(double fraction, BOOL hasValue, NSString *digits
         double f = TMUnit(fraction);
         if (f > 0) TMStrokeArc(c, radius, 90, 90 - f * 360, lineWidth, NSLineCapStyleRound, ink);
         // Le chiffre le plus large (« 100 ») garde ses chiffres dans le vide de l'anneau : corps réduit.
-        NSFont *font = [NSFont monospacedDigitSystemFontOfSize:digits.length >= 3 ? 5.6 : 7.2 weight:NSFontWeightSemibold];
+        NSFont *font = [NSFont systemFontOfSize:digits.length >= 3 ? 7 : 9 weight:NSFontWeightSemibold width:NSFontWidthCondensed];
         TMDrawTextAt(digits, font, ink, c.x, c.y - font.capHeight / 2, NSTextAlignmentCenter, -0.1);
     });
 }
@@ -921,6 +940,349 @@ static NSImage *TMDrawTank(double fraction, BOOL hasValue, BOOL horizontal, NSCo
 
 // Ids des variantes sans texte qui n'existent pas comme forme choisie : « batteryCell » (pile seule),
 // « arcs » (arcs ↓/↑ seuls), « sparkline », « tank » (réservoir vertical), « tankBar » (horizontal).
+#pragma mark - Famille Pictogrammes
+
+BOOL TMDrawingAppearanceIsDark(void) {
+    NSAppearance *appearance = NSAppearance.currentDrawingAppearance ?: NSApp.effectiveAppearance;
+    NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    return [match isEqual:NSAppearanceNameDarkAqua];
+}
+
+// Teinte du texte de la barre des menus, à demander pendant le dessin : la barre est claire ou sombre selon
+// le fond d'écran, et une image en couleur n'est pas teintée par le système.
+NSColor *TMMenuBarNeutralInk(void) {
+    return [NSColor colorWithWhite:TMDrawingAppearanceIsDark() ? 1 : 0 alpha:0.88];  // même intensité que les images teintées par le système
+}
+
+static void TMStrokeRound(NSRect rect, CGFloat radius, CGFloat width, NSColor *color) {
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius];
+    path.lineWidth = width; [color setStroke]; [path stroke];
+}
+static void TMFillRound(NSRect rect, CGFloat radius, NSColor *color) {
+    if (rect.size.width <= 0 || rect.size.height <= 0) return;
+    CGFloat r = MIN(radius, MIN(rect.size.width, rect.size.height) / 2);
+    [color setFill]; [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:r yRadius:r] fill];
+}
+static void TMFlowArrow(CGFloat cx, CGFloat cy, CGFloat half, BOOL up, CGFloat width, NSColor *color) {
+    CGFloat d = up ? 1 : -1, head = half * 0.8;
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    path.lineWidth = width; path.lineCapStyle = NSLineCapStyleRound; path.lineJoinStyle = NSLineJoinStyleRound;
+    [path moveToPoint:NSMakePoint(cx, cy - d * half)]; [path lineToPoint:NSMakePoint(cx, cy + d * half)];
+    [path moveToPoint:NSMakePoint(cx - head, cy + d * (half - head))]; [path lineToPoint:NSMakePoint(cx, cy + d * half)];
+    [path lineToPoint:NSMakePoint(cx + head, cy + d * (half - head))];
+    [color setStroke]; [path stroke];
+}
+
+NSInteger TMQuotaDetailFromValue(id value) {
+    if (![value isKindOfClass:NSNumber.class]) return 2;
+    double level = [value doubleValue];
+    return level == 0 || level == 1 || level == 2 || level == 3 ? (NSInteger)level : 2;
+}
+CGFloat TMQuotaPanelWidth(NSInteger level) { return level <= 0 ? 276 : level >= 3 ? 760 : 320; }
+
+#pragma mark - Police de la barre
+
+static NSString *TMBarFontStyle = @"system";
+NSArray<NSString *> *TMMenuBarFontStyles(void) { return @[@"system", @"condensed", @"rounded", @"mono"]; }
+NSString *TMMenuBarFontStyleFromValue(id value) {
+    return [value isKindOfClass:NSString.class] && [TMMenuBarFontStyles() containsObject:value] ? value : @"system";
+}
+void TMSetMenuBarFontStyle(id style) { TMBarFontStyle = TMMenuBarFontStyleFromValue(style); }
+
+// Police système dans la variante choisie, toujours à chiffres de même largeur : la barre ne tremble pas.
+NSFont *TMMenuBarFont(CGFloat size, NSFontWeight weight) {
+    if ([TMBarFontStyle isEqual:@"mono"]) return [NSFont monospacedSystemFontOfSize:size weight:weight];
+    if ([TMBarFontStyle isEqual:@"system"]) return [NSFont monospacedDigitSystemFontOfSize:size weight:weight];
+    NSFont *base = [TMBarFontStyle isEqual:@"condensed"] ? [NSFont systemFontOfSize:size weight:weight width:NSFontWidthCondensed]
+                                                         : [NSFont systemFontOfSize:size weight:weight];
+    NSFontDescriptor *descriptor = base.fontDescriptor;
+    if ([TMBarFontStyle isEqual:@"rounded"]) descriptor = [descriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded] ?: descriptor;
+    descriptor = [descriptor fontDescriptorByAddingAttributes:@{ NSFontFeatureSettingsAttribute: @[@{
+        NSFontFeatureTypeIdentifierKey: @(kNumberSpacingType), NSFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector) }] }];
+    return [NSFont fontWithDescriptor:descriptor size:size] ?: base;
+}
+// Au corps de la barre, l'interlettrage optique de San Francisco écarte trop les chiffres.
+static CGFloat TMBarKern(CGFloat size) {
+    CGFloat k = [TMBarFontStyle isEqual:@"mono"] ? -0.045 : [TMBarFontStyle isEqual:@"condensed"] ? -0.008 : -0.026;
+    return k * size;
+}
+
+#pragma mark - Familles assorties
+
+NSArray<NSString *> *TMIconFamilies(void) { return @[@"glyph", @"stack", @"tube", @"capsule", @"column"]; }
+static NSString *TMFamilyOf(NSString *shape) {
+    NSString *base = [shape hasSuffix:@"Icon"] ? [shape substringToIndex:shape.length - 4] : shape;
+    return base.length && [TMIconFamilies() containsObject:base] ? base : nil;
+}
+
+// Valeur séparée de son unité : l'unité s'écrit plus petit, comme dans les popups.
+static NSArray<NSString *> *TMValueParts(NSDictionary *readout) {
+    if (![readout[@"hasValue"] boolValue]) return @[@"—", @""];
+    if ([readout[@"numeric"] boolValue] && [readout[@"chipValue"] length])
+        return @[readout[@"chipValue"], [readout[@"widget"] isEqual:@"temperature"] ? @"°" : @"%"];
+    return @[[readout[@"value"] isKindOfClass:NSString.class] && [readout[@"value"] length] ? readout[@"value"] : @"—", @""];
+}
+// « ↓ 2,3 Mo/s » → « 2,3 » et « Mo » : la flèche ou la colonne dit déjà qu'il s'agit d'un débit.
+static NSArray<NSString *> *TMRateParts(NSString *text) {
+    NSArray *words = [text componentsSeparatedByString:@" "];
+    return words.count == 3 ? @[words[1], [words[2] stringByReplacingOccurrencesOfString:@"/s" withString:@""]] : @[@"—", @""];
+}
+static NSString *TMShortLabel(NSDictionary *readout) {
+    NSString *widget = [readout[@"widget"] isKindOfClass:NSString.class] ? readout[@"widget"] : @"";
+    if ([widget isEqual:@"claudeWeek"]) return @"CLAUDE";
+    if ([widget isEqual:@"codexWeek"]) return @"OPENAI";
+    if (TMWidgetIsApi(widget)) return @"API";
+    return [readout[@"chipLabel"] isKindOfClass:NSString.class] ? readout[@"chipLabel"] : @"";
+}
+
+// Nombre + unité posés sur la même ligne de base. Renvoie la largeur ; `draw` à NO ne fait que mesurer.
+static CGFloat TMValueRun(NSArray<NSString *> *parts, CGFloat size, NSFontWeight weight, CGFloat x, CGFloat baseline, NSColor *ink, BOOL draw) {
+    BOOL degree = [parts[1] isEqual:@"°"];
+    NSFont *number = TMMenuBarFont(size, weight), *unit = degree ? number : TMMenuBarFont(round(size * 0.73 * 2) / 2, weight);
+    CGFloat kern = TMBarKern(size), width = TMTextWidth(parts[0], number, kern), gap = parts[1].length && !degree ? size * 0.07 : 0;
+    if (draw) {
+        TMDrawTextAt(parts[0], number, ink, x, baseline, NSTextAlignmentLeft, kern);
+        TMDrawTextAt(parts[1], unit, degree ? ink : [ink colorWithAlphaComponent:0.78], x + width + gap, baseline, NSTextAlignmentLeft, 0);
+    }
+    return width + gap + TMTextWidth(parts[1], unit, 0);
+}
+// Largeur réservée : deux chiffres pour un pourcentage ou une température (« 100 » élargit, mais il est rare).
+static CGFloat TMValueWidth(NSDictionary *readout, CGFloat size, NSFontWeight weight) {
+    NSArray *parts = TMValueParts(readout);
+    CGFloat now = TMValueRun(parts, size, weight, 0, 0, NSColor.blackColor, NO);
+    if ([readout[@"numeric"] boolValue]) {
+        // Les chiffres de la variante étroite diffèrent de quelques dixièmes de point : on réserve le plus large.
+        for (NSString *digits in @[@"00", @"44", @"55", @"88"])
+            now = MAX(now, TMValueRun(@[digits, [readout[@"widget"] isEqual:@"temperature"] ? @"°" : @"%"], size, weight, 0, 0, NSColor.blackColor, NO));
+        return now;
+    }
+    NSString *widest = [readout[@"valueTemplate"] isKindOfClass:NSString.class] ? readout[@"valueTemplate"] : @"";
+    return MAX(now, TMValueRun(@[widest, @""], size, weight, 0, 0, NSColor.blackColor, NO));
+}
+
+// Pictogramme d'un widget dans une cellule de 18 pt : contour neutre, niveau plein.
+static CGFloat TMPictoWidth(NSDictionary *readout) { return [readout[@"widget"] isEqual:@"temperature"] ? 11 : [readout[@"dual"] boolValue] ? 16 : 18; }
+static void TMDrawPicto(NSDictionary *readout, NSColor *ink, NSColor *level) {
+    NSString *widget = [readout[@"widget"] isKindOfClass:NSString.class] ? readout[@"widget"] : @"";
+    BOOL hasValue = [readout[@"hasValue"] boolValue];
+    const CGFloat f = hasValue ? TMUnit([readout[@"fraction"] doubleValue]) : 0, line = 1.4;
+    NSColor *lit = level ?: ink, *faint = [ink colorWithAlphaComponent:0.28];
+    if ([readout[@"dual"] boolValue]) {
+        NSColor *off = [ink colorWithAlphaComponent:0.4];
+        TMFlowArrow(4.6, 9, 5, YES, 1.6, [readout[@"txFraction"] doubleValue] > 0.02 ? lit : off);
+        TMFlowArrow(11.4, 9, 5, NO, 1.6, [readout[@"rxFraction"] doubleValue] > 0.02 ? lit : off);
+        return;
+    }
+    if ([widget isEqual:@"temperature"]) {  // thermomètre : la colonne couvre 20 à 100 °C
+        NSBezierPath *body = [NSBezierPath bezierPath];
+        [body appendBezierPathWithArcWithCenter:NSMakePoint(5.5, 14.2) radius:2.4 startAngle:0 endAngle:180 clockwise:NO];
+        [body lineToPoint:NSMakePoint(3.1, 7.6)];
+        [body appendBezierPathWithArcWithCenter:NSMakePoint(5.5, 4.9) radius:3.6 startAngle:131.8 endAngle:48.2 clockwise:NO];
+        [body closePath];
+        body.lineWidth = line; body.lineJoinStyle = NSLineJoinStyleRound;
+        [ink setStroke]; [body stroke];
+        TMFillCircle(NSMakePoint(5.5, 4.9), 1.9, hasValue ? lit : faint);
+        if (hasValue) TMFillRound(NSMakeRect(4.6, 4.9, 1.8, 1.6 + 7.6 * TMUnit((f * 100 - 20) / 80)), 0.9, lit);
+        return;
+    }
+    if ([widget isEqual:@"memory"]) {  // barrette : quatre puces, allumées selon l'occupation
+        TMStrokeRound(NSMakeRect(1.2, 5.6, 15.6, 9), 1.9, line, ink);
+        for (int i = 0; i < 4; i++) {
+            NSRect cell = NSMakeRect(3.4 + i * 3.0, 7.7, 2.1, 4.8);
+            TMFillRound(cell, 0.6, faint);
+            CGFloat part = TMUnit(f * 4 - i);
+            if (part > 0) { cell.size.height *= part; TMFillRound(cell, 0.6, lit); }
+            TMFillRound(NSMakeRect(3.75 + i * 3.0, 2.5, 1.4, 2.4), 0.5, ink);
+        }
+        return;
+    }
+    if ([widget isEqual:@"gpu"]) {  // carte : équerre de fixation, ventilateur en secteur
+        TMFillRound(NSMakeRect(0.6, 2.8, 1.4, 12.4), 0.7, ink);
+        TMStrokeRound(NSMakeRect(3.4, 4.3, 13.4, 9.4), 1.9, line, ink);
+        NSPoint c = NSMakePoint(10.1, 9);
+        TMFillCircle(c, 2.9, faint);
+        if (f > 0) {
+            NSBezierPath *wedge = [NSBezierPath bezierPath];
+            [wedge moveToPoint:c];
+            [wedge appendBezierPathWithArcWithCenter:c radius:2.9 startAngle:90 endAngle:90 - f * 359.9 clockwise:YES];
+            [wedge closePath]; [lit setFill]; [wedge fill];
+        }
+        return;
+    }
+    if ([widget isEqual:@"battery"]) {  // pile : l'éclair se pose sur un remplissage allégé
+        BOOL charging = [readout[@"charging"] boolValue];
+        TMStrokeRound(NSMakeRect(0.9, 4.6, 14.2, 8.8), 2.4, line, ink);
+        TMFillRound(NSMakeRect(16.2, 7.2, 1.4, 3.6), 0.7, ink);
+        NSRect fill = NSMakeRect(2.9, 6.6, 10.2 * f, 4.8);
+        TMFillRound(fill, 1, charging ? [lit colorWithAlphaComponent:0.45] : lit);
+        if (charging) TMFillBolt(8, 9, ink);
+        return;
+    }
+    if ([widget isEqual:@"disk"] || [widget isEqual:@"cpu"]) {  // boîtier, ou puce avec ses broches : le niveau monte
+        BOOL chip = [widget isEqual:@"cpu"];
+        if (chip) for (int i = 0; i < 2; i++) {
+            CGFloat at = 5.9 + i * 4.8;
+            TMFillRound(NSMakeRect(at, 0.8, 1.4, 2.2), 0.6, ink); TMFillRound(NSMakeRect(at, 15.0, 1.4, 2.2), 0.6, ink);
+            TMFillRound(NSMakeRect(0.8, at, 2.2, 1.4), 0.6, ink); TMFillRound(NSMakeRect(15.0, at, 2.2, 1.4), 0.6, ink);
+        }
+        NSRect box = chip ? NSMakeRect(3.5, 3.5, 11, 11) : NSMakeRect(2.4, 2.4, 13.2, 13.2), inside = NSInsetRect(box, 2.1, 2.1);
+        TMStrokeRound(box, chip ? 2.6 : 3.4, line, ink);
+        TMFillRound(inside, 1.2, faint);
+        inside.size.height *= f; TMFillRound(inside, 1.2, lit);
+        return;
+    }
+    // Quotas et crédits : le même anneau que l'icône des comptes.
+    NSPoint c = NSMakePoint(9, 9);
+    TMStrokeCircle(c, 6.6, 2.4, faint);
+    if (!hasValue) TMDrawDash(ink, c.x, c.y);
+    else if (f > 0) TMStrokeArc(c, 6.6, 90, 90 - f * 359.9, 2.4, NSLineCapStyleRound, lit);
+}
+
+// Tube arrondi à piste faible : la jauge des popups, en miniature. Horizontal ou vertical.
+static void TMDrawTube(NSRect box, BOOL vertical, CGFloat fraction, NSColor *ink, NSColor *lit) {
+    CGFloat radius = MIN(box.size.width, box.size.height) / 2;
+    TMFillRound(box, radius, [ink colorWithAlphaComponent:0.28]);
+    if (fraction <= 0) return;
+    // Jamais plus court que son diamètre : un tube presque vide reste une pastille, pas un trait écrasé.
+    if (vertical) box.size.height = MAX(box.size.width, box.size.height * fraction);
+    else box.size.width = MAX(box.size.height, box.size.width * fraction);
+    TMFillRound(box, radius, lit);
+}
+
+// Cinq familles, une même règle : tout tient dans 18 pt de haut, texte dans la police de la barre, encre neutre ;
+// `level` (couleur choisie ou alerte) ne teinte que le niveau. nil = image template, entièrement neutre.
+//   glyph   pictogramme + valeur          stack   étiquette au-dessus de la valeur
+//   tube    étiquette, valeur, tube       capsule pastille qui se remplit
+//   column  tube vertical, étiquette et valeur
+static NSImage *TMDrawFamily(NSDictionary *readout, NSString *family, BOOL withText, NSColor *level) {
+    BOOL isTemplate = level == nil, dual = [readout[@"dual"] boolValue], hasValue = [readout[@"hasValue"] boolValue];
+    CGFloat f = hasValue ? TMUnit([readout[@"fraction"] doubleValue]) : 0;
+    CGFloat tx = hasValue ? TMUnit([readout[@"txFraction"] doubleValue]) : 0, rx = hasValue ? TMUnit([readout[@"rxFraction"] doubleValue]) : 0;
+    NSString *label = TMShortLabel(readout);
+    NSArray *value = TMValueParts(readout), *up = hasValue ? TMRateParts(readout[@"secondary"]) : @[@"—", @""], *down = hasValue ? TMRateParts(readout[@"primary"]) : @[@"—", @""];
+    NSColor *(^neutral)(void) = ^{ return isTemplate ? NSColor.blackColor : TMMenuBarNeutralInk(); };
+    NSFontWeight medium = NSFontWeightMedium, semibold = NSFontWeightSemibold;
+    NSFont *small = TMMenuBarFont(7.5, semibold);
+
+    // Débits, communs aux cinq familles : deux lignes, unités alignées à droite, largeur du pire cas.
+    const CGFloat rateSize = 9.5;
+    CGFloat rateWidth = 0;
+    if (dual) for (NSArray *parts in @[up, down, @[@"999", TMRateParts(readout[@"template"])[1]]]) rateWidth = MAX(rateWidth, TMValueRun(parts, rateSize, semibold, 0, 0, NSColor.blackColor, NO));
+    rateWidth = ceil(rateWidth);
+    void (^rates)(CGFloat, NSColor *) = ^(CGFloat right, NSColor *ink) {
+        CGFloat half = TMMenuBarFont(rateSize, semibold).capHeight / 2;
+        TMValueRun(up, rateSize, semibold, right - TMValueRun(up, rateSize, semibold, 0, 0, ink, NO), 13.7 - half, ink, YES);
+        TMValueRun(down, rateSize, semibold, right - TMValueRun(down, rateSize, semibold, 0, 0, ink, NO), 4.3 - half, ink, YES);
+    };
+
+    if ([family isEqual:@"glyph"]) {
+        if (!withText) return TMVectorImage(NSMakeSize(TMPictoWidth(readout), 18), isTemplate, ^{ TMDrawPicto(readout, neutral(), level); });
+        if (dual) return TMVectorImage(NSMakeSize(9 + rateWidth, 18), isTemplate, ^{
+            NSColor *ink = neutral(), *lit = level ?: ink, *off = [ink colorWithAlphaComponent:0.4];
+            TMFlowArrow(3.2, 13.7, 3.1, YES, 1.3, tx > 0.02 ? lit : off); TMFlowArrow(3.2, 4.3, 3.1, NO, 1.3, rx > 0.02 ? lit : off);
+            rates(9 + rateWidth, ink);
+        });
+        CGFloat picto = TMPictoWidth(readout), gap = picto < 18 ? 3 : 4.5, width = ceil(picto + gap + TMValueWidth(readout, 13, medium));
+        return TMVectorImage(NSMakeSize(width, 18), isTemplate, ^{
+            NSColor *ink = neutral();
+            TMDrawPicto(readout, ink, level);
+            TMValueRun(value, 13, medium, picto + gap, 9 - TMMenuBarFont(13, medium).capHeight / 2, ink, YES);
+        });
+    }
+    if ([family isEqual:@"stack"]) {
+        if (!withText) return TMDrawFamily(readout, @"glyph", NO, level);
+        if (dual) return TMDrawFamily(readout, @"glyph", YES, level);
+        CGFloat labelWidth = TMTextWidth(label, small, 0.2), width = ceil(MAX(labelWidth, TMValueWidth(readout, 11.5, semibold)));
+        return TMVectorImage(NSMakeSize(width, 18), isTemplate, ^{
+            NSColor *ink = neutral();
+            TMDrawTextAt(label, small, [(level ?: ink) colorWithAlphaComponent:level ? 1 : 0.72], 0, 12.2, NSTextAlignmentLeft, 0.2);
+            TMValueRun(value, 11.5, semibold, 0, 1.2, ink, YES);
+        });
+    }
+    if ([family isEqual:@"tube"]) {
+        if (dual) return TMVectorImage(NSMakeSize(withText ? 22 + rateWidth : 20, 18), isTemplate, ^{
+            NSColor *ink = neutral(), *lit = level ?: ink;
+            TMDrawTube(NSMakeRect(0, 12.1, withText ? 18 : 20, 3.4), NO, tx, ink, lit); TMDrawTube(NSMakeRect(0, 2.7, withText ? 18 : 20, 3.4), NO, rx, ink, lit);
+            if (withText) rates(22 + rateWidth, ink);
+        });
+        if (!withText) return TMVectorImage(NSMakeSize(22, 18), isTemplate, ^{ NSColor *ink = neutral(); TMDrawTube(NSMakeRect(0, 6.6, 22, 4.8), NO, f, ink, level ?: ink); });
+        NSFont *side = TMMenuBarFont(8.5, semibold);
+        CGFloat labelWidth = TMTextWidth(label, side, 0), number = TMValueWidth(readout, 11.5, semibold), width = ceil(labelWidth + (labelWidth > 0 ? 4 : 0) + number);
+        return TMVectorImage(NSMakeSize(width, 18), isTemplate, ^{
+            NSColor *ink = neutral();
+            TMDrawTextAt(label, side, [ink colorWithAlphaComponent:0.72], 0, 7.4, NSTextAlignmentLeft, 0);
+            TMValueRun(value, 11.5, semibold, width - TMValueRun(value, 11.5, semibold, 0, 0, ink, NO), 7.4, ink, YES);
+            TMDrawTube(NSMakeRect(0, 1.4, width, 3.2), NO, f, ink, level ?: ink);
+        });
+    }
+    if ([family isEqual:@"capsule"]) {
+        const CGFloat pad = 6;
+        NSFont *side = TMMenuBarFont(8.5, semibold);
+        CGFloat labelWidth = TMTextWidth(label, side, 0), inner = dual ? rateWidth : labelWidth + (labelWidth > 0 ? 4 : 0) + TMValueWidth(readout, 11.5, semibold);
+        CGFloat width = withText ? ceil(inner + 2 * pad) : 26;
+        return TMVectorImage(NSMakeSize(width, 18), isTemplate, ^{
+            NSColor *ink = neutral();
+            NSRect box = NSMakeRect(0, 0.25, width, 17.5);
+            [NSGraphicsContext saveGraphicsState];
+            [[NSBezierPath bezierPathWithRoundedRect:box xRadius:5.5 yRadius:5.5] addClip];
+            [[ink colorWithAlphaComponent:0.16] setFill]; NSRectFillUsingOperation(box, NSCompositingOperationSourceOver);
+            NSColor *fill = [(level ?: ink) colorWithAlphaComponent:level ? 0.75 : 0.26];
+            [fill setFill];
+            if (dual) {  // émission en haut, réception en bas
+                NSRectFillUsingOperation(NSMakeRect(0, 9, width * tx, 9), NSCompositingOperationSourceOver);
+                NSRectFillUsingOperation(NSMakeRect(0, 0, width * rx, 9), NSCompositingOperationSourceOver);
+            } else NSRectFillUsingOperation(NSMakeRect(0, 0, width * f, 18), NSCompositingOperationSourceOver);
+            [NSGraphicsContext restoreGraphicsState];
+            if (!withText) return;
+            if (dual) { rates(width - pad, ink); return; }
+            CGFloat base = 9 - TMMenuBarFont(11.5, semibold).capHeight / 2;
+            TMDrawTextAt(label, side, [ink colorWithAlphaComponent:0.8], pad, base, NSTextAlignmentLeft, 0);
+            TMValueRun(value, 11.5, semibold, width - pad - TMValueRun(value, 11.5, semibold, 0, 0, ink, NO), base, ink, YES);
+        });
+    }
+    // column
+    if (dual) return TMVectorImage(NSMakeSize(withText ? 15 + rateWidth : 11, 18), isTemplate, ^{
+        NSColor *ink = neutral(), *lit = level ?: ink;
+        TMDrawTube(NSMakeRect(0, 1, 4.5, 16), YES, tx, ink, lit); TMDrawTube(NSMakeRect(6.5, 1, 4.5, 16), YES, rx, ink, lit);
+        if (withText) rates(15 + rateWidth, ink);
+    });
+    if (!withText) return TMVectorImage(NSMakeSize(6, 18), isTemplate, ^{ NSColor *ink = neutral(); TMDrawTube(NSMakeRect(0.5, 1, 5, 16), YES, f, ink, level ?: ink); });
+    CGFloat textWidth = ceil(MAX(TMTextWidth(label, small, 0.2), TMValueWidth(readout, 11.5, semibold)));
+    return TMVectorImage(NSMakeSize(9 + textWidth, 18), isTemplate, ^{
+        NSColor *ink = neutral();
+        TMDrawTube(NSMakeRect(0, 1, 5, 16), YES, f, ink, level ?: ink);
+        TMDrawTextAt(label, small, [ink colorWithAlphaComponent:0.72], 9, 12.2, NSTextAlignmentLeft, 0.2);
+        TMValueRun(value, 11.5, semibold, 9, 1.2, ink, YES);
+    });
+}
+
+NSDictionary *TMMatchedIconStyle(id current, NSString *family) {
+    NSMutableDictionary *style = [([current isKindOfClass:NSDictionary.class] ? current : @{}) mutableCopy];
+    style[@"shape"] = [TMIconFamilies() containsObject:family ?: @""] ? family : @"glyph"; style[@"color"] = @"auto"; style[@"display"] = @"auto";
+    return style;
+}
+
+// Aperçu d'une famille, dessiné par le même code que la barre : valeurs d'exemple, encre blanche.
+NSData *TMIconFamilyPreview(NSString *family) {
+    NSDictionary *sample = @{ @"families": @[ @{ @"id": @"cpu", @"now": @{ @"total": @42 } }, @{ @"id": @"ram", @"now": @{ @"usedPercent": @78, @"pressureLevel": @1 } },
+        @{ @"id": @"sensors", @"now": @{ @"tempC": @61 } }, @{ @"id": @"network", @"now": @{ @"rxBytesPerSec": @2411724, @"txBytesPerSec": @75776 } } ] };
+    NSMutableArray *segments = [NSMutableArray array];
+    for (NSString *wid in @[@"cpu", @"memory", @"temperature", @"network"])
+        [segments addObject:[TMWidgetBarSegment segmentWithImage:TMWidgetImageStyled(TMWidgetReadout(wid, sample), family, nil) title:nil]];
+    NSImage *bar = TMWidgetBarImage(segments, 14);
+    NSInteger scale = 2, w = ceil(bar.size.width) * scale, h = ceil(bar.size.height) * scale;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    rep.size = NSMakeSize(w / scale, h / scale);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    NSRect all = NSMakeRect(0, 0, rep.size.width, rep.size.height);
+    [bar drawInRect:all];
+    [NSColor.whiteColor set]; NSRectFillUsingOperation(all, NSCompositingOperationSourceIn);
+    [NSGraphicsContext restoreGraphicsState];
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
 static NSSet<NSString *> *TMTextlessShapeIDs(void) {
     static NSSet<NSString *> *ids;
     static dispatch_once_t once;
@@ -943,6 +1305,7 @@ NSString *TMWidgetResolvedShape(NSDictionary *readout, NSString *shape) {
     if ([legacy containsObject:shape]) return shape;
     // Variantes sans texte (voir TMWidgetTextlessShape) : ids internes, jamais proposés aux Réglages.
     if ([TMTextlessShapeIDs() containsObject:shape]) return shape;
+    if (TMFamilyOf(shape)) return shape;  // les familles assorties savent dessiner chaque widget
     BOOL numeric = [readout[@"numeric"] boolValue], dual = [readout[@"dual"] boolValue];
     BOOL chip = [readout[@"chipLabel"] isKindOfClass:NSString.class] && [readout[@"chipLabel"] length];
     if ([shape isEqual:@"ringValue"]) return numeric ? shape : natural;
@@ -960,7 +1323,9 @@ BOOL TMWidgetShapeCarriesText(NSDictionary *readout, NSString *shape) {
     dispatch_once(&once, ^{
         carrying = [NSSet setWithArray:@[@"text", @"twoLine", @"battery", @"ringValue", @"dualArc", @"chip", @"chipBar"]];
     });
-    return [carrying containsObject:TMWidgetResolvedShape(readout, shape)];
+    NSString *resolved = TMWidgetResolvedShape(readout, shape);
+    if (TMFamilyOf(resolved)) return ![resolved hasSuffix:@"Icon"];
+    return [carrying containsObject:resolved];
 }
 
 // Signature d'une image déjà résolue : `drawn` est la forme réellement dessinée, `requested` celle des
@@ -975,10 +1340,11 @@ static NSMutableDictionary *TMSignatureOf(NSDictionary *readout, NSString *drawn
     NSMutableDictionary *signature = [readout mutableCopy] ?: [NSMutableDictionary dictionary];
     if (!usesSeries) [signature removeObjectForKey:@"series"];
     if (![drawn isEqual:@"segments"]) [signature removeObjectForKey:@"parts"];
-    if (![drawn isEqual:@"dualArc"] && ![drawn isEqual:@"arcs"]) {
+    if (![drawn isEqual:@"dualArc"] && ![drawn isEqual:@"arcs"] && !TMFamilyOf(drawn)) {
         [signature removeObjectForKey:@"rxFraction"]; [signature removeObjectForKey:@"txFraction"];
     }
     signature[@"shape"] = drawn;
+    signature[@"font"] = TMBarFontStyle;
     signature[@"color"] = colorName ?: @"";
     return signature;
 }
@@ -1001,6 +1367,7 @@ NSImage *TMWidgetImageWithInk(NSDictionary *readout, NSString *shape, NSColor *i
     BOOL hasValue = [readout[@"hasValue"] boolValue];
     shape = TMWidgetResolvedShape(readout, shape);
 
+    if (TMFamilyOf(shape)) return TMDrawFamily(readout, TMFamilyOf(shape), ![shape hasSuffix:@"Icon"], inkOrNil);
     if ([shape isEqual:@"bars"])
         return TMDrawBars(hasValue ? readout[@"series"] : @[], ink, isTemplate);
     if ([shape isEqual:@"graph"])
@@ -1114,7 +1481,7 @@ NSSize TMMenuBarLayoutSize(NSSize size, CGFloat scale, CGFloat spacing) {
 }
 
 CGFloat TMMenuBarTitleFontSize(CGFloat scale) {
-    return round(12.0 * scale * 2.0) / 2.0;
+    return round(13.0 * scale * 2.0) / 2.0;  // 13 pt : le corps de l'heure de macOS
 }
 
 NSImage *TMMenuBarImageWithLayout(NSImage *image, CGFloat scale, CGFloat spacing) {
@@ -1170,6 +1537,7 @@ NSString *TMWidgetTextlessShape(NSDictionary *readout, NSString *shape) {
     if ([resolved isEqual:@"chipBar"]) return @"tankBar";
     if ([resolved isEqual:@"dualArc"]) return @"arcs";
     if ([resolved isEqual:@"battery"]) return @"batteryCell";
+    if (TMFamilyOf(resolved)) return [TMFamilyOf(resolved) stringByAppendingString:@"Icon"];
     if ([resolved isEqual:@"text"] || [resolved isEqual:@"twoLine"]) {
         NSString *natural = [readout[@"style"] isKindOfClass:NSString.class] ? readout[@"style"] : @"";
         if ([@[@"bars", @"pie", @"ring"] containsObject:natural]) return natural;
@@ -1198,6 +1566,9 @@ static NSDictionary *TMPlan(NSString *display, NSString *imageShape, NSString *t
 NSDictionary *TMWidgetDisplayPlan(NSDictionary *readout, NSString *shape, NSString *display) {
     display = TMWidgetDisplayFromValue(display);
     NSString *resolved = TMWidgetResolvedShape(readout, shape);
+    // Familles assorties : la valeur est dans le dessin, jamais en titre à côté.
+    if (TMFamilyOf(resolved) && ![display isEqual:@"value"])
+        return TMPlan(display, [display isEqual:@"icon"] ? TMWidgetTextlessShape(readout, shape) : resolved, @"", readout);
     NSString *autoTitle = TMWidgetShapeCarriesText(readout, shape) ? @"" : ([readout[@"title"] isKindOfClass:NSString.class] ? readout[@"title"] : @"");
     // Forme résolue vide (readout sans style) : TMWidgetImageWithInk dessine alors le texte deux lignes.
     NSDictionary *autoPlan = TMPlan(@"auto", resolved.length ? resolved : @"twoLine", autoTitle, readout);
@@ -1333,12 +1704,6 @@ BOOL TMWidgetBarAnchor(NSArray<NSNumber *> *widths, CGFloat gap, NSInteger index
     if (outX) *outX = left;
     if (outWidth) *outWidth = right - left;
     return YES;
-}
-
-static BOOL TMDrawingAppearanceIsDark(void) {
-    NSAppearance *appearance = NSAppearance.currentDrawingAppearance ?: NSApp.effectiveAppearance;
-    NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-    return [match isEqual:NSAppearanceNameDarkAqua];
 }
 
 NSImage *TMWidgetBarImage(NSArray<TMWidgetBarSegment *> *segments, CGFloat gap) {

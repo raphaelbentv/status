@@ -15,13 +15,64 @@ OpenAI n'expose plus de fenêtre 5 h : seule la jauge hebdomadaire est affichée
 
 En complément, deux suivis facultatifs côté API :
 
-- **Comptes API** (Réglages → Comptes, OpenAI API et Anthropic API) : dépense relevée toutes les
+- **Comptes API** (Comptes, OpenAI API et Anthropic API) : dépense relevée toutes les
   5 min via les Admin API (clé d'administration au Trousseau uniquement), crédit restant estimé
   depuis un solde saisi ou un budget mensuel, widgets `anthropicApi` / `openaiApi` et alerte
   « Crédit API bas ».
 - **Coût équivalent API** des usages terminal (Claude Code, Codex), estimé localement à partir
   des logs ; aucun appel réseau. Le bouton « Exporter en CSV » du panneau des coûts écrit une ligne
   par semaine ISO et par compte (UTF-8, séparateur `;`).
+
+## La fenêtre
+
+Huit pages à plat, en trois groupes ; chaque option est sur la page de ce qu'elle règle, et nulle part ailleurs
+(un test le vérifie).
+
+- **Quotas**, **Moniteur** : ce que l'on regarde. Le moniteur porte sa cadence et son relevé en arrière-plan.
+- Commandes : **Écrans** (luminosité, touches F1/F2, gradation) et **Outils** (veille, capot fermé, ventilateurs,
+  mémoire, clavier), les mêmes outils que dans le popup.
+- Réglages : **Général** (thème, langue, démarrage, mises à jour), **Comptes** (connexions, fréquence des relevés,
+  comptes API), **Barre des menus** (icônes, popups, raccourci ⌘⇧S), **Alertes**.
+
+## Popups de la barre des menus
+
+Chaque icône ouvre un menu sur le modèle d'iStat Menus : cartes, anneaux, apps les plus gourmandes avec
+leur icône, raccourcis en pied. Chaque thème a sa déclinaison (`Resources/popup-themes.css`) ; le thème
+**Modern** est l'habillage de base et suit l'apparence claire ou sombre de macOS. Barre des menus ›
+« Disposition iStat » active Processeur, Mémoire, Capteurs et Réseau en popups séparés. Le bouton « … » règle le niveau de détail ; la page Barre des menus choisit les sections et couleurs.
+
+- **Processeur** : charge utilisateur/système, un anneau par cœur (efficaces, performants, super cœurs),
+  apps, GPU, charge moyenne. **Mémoire** : pression, répartition, apps, fichier d'échange.
+- **Capteurs** : températures, puissance, ventilateurs, fréquences. Les sondes par cœur ne sont nommées que
+  sur les puces vérifiées (M6) ; ailleurs, seuls la puce et les périphériques sont affichés. macOS ne
+  publie pas la puissance du CPU sur M6 : la ligne est alors absente.
+- **Réseau** : débits, connexion, VPN, adresses IP, apps. L'**adresse IP publique** est la seule donnée qui
+  sort du Mac : une requête sans contenu vers `1.1.1.1` (Cloudflare) à l'ouverture de ce popup, au plus
+  toutes les dix minutes. Elle se coupe dans Barre des menus › Réseau › « IP publique ».
+
+Le popup des comptes tient sur une seule feuille : un cadran (un arc par compte, le compte choisi au premier plan),
+un calendrier de 14 jours où chaque compte pose sa fenêtre de 7 jours (la partie allumée est ce qui reste ; elle
+commence avant « maintenant » s'il y a de la marge, après si le quota part trop vite), puis les outils du Mac en
+boutons ronds dont l'anneau est le temps restant de la minuterie. Les jauges du Mac n'y apparaissent que si aucune
+icône système n'est affichée dans la barre des menus.
+
+Typographie des popups : police système dans tous les thèmes (à chasse fixe pour Phosphore et Circuit), six tailles.
+
+Icônes de la barre des menus : cinq familles assorties (pictos, étiquettes, tubes, capsules, colonnes), choisies dans
+Barre des menus avec un aperçu dessiné par le code de la barre. Encre blanche ou noire selon le fond, la couleur étant
+réservée aux alertes ; valeurs au corps de l'heure de macOS, unité plus petite, et quatre polices (système, étroite,
+arrondie, fixe). L'icône des quotas se choisit à part.
+
+Le popup des quotas a quatre niveaux, réglés dans son pied ou dans Barre des menus : éclair (une ligne par compte),
+résumé (cadran et calendrier), standard (compte choisi et outils), complet (deux colonnes, tous les comptes, la courbe
+des 7 jours et les coûts).
+
+Aussi : historique 24 h dans chaque popup, signal et débit Wi-Fi, batterie des accessoires Apple, disque par
+app et éjection des volumes externes, débits en Ko/s ou Kb/s (bouton « … » du popup Réseau). Un clic sur une
+app propose de l'afficher ou de la quitter ; un clic sur une adresse IP la copie. Sur les anneaux de quota,
+le trait marque ce qui resterait à un rythme régulier.
+
+Ces relevés (`Native/StatusPanelInfo.m`) ne tournent que popup ouvert.
 
 ## Plusieurs comptes par fournisseur
 
@@ -128,7 +179,7 @@ Claude y ouvre la connexion officielle dans Terminal ; le Moniteur système, lui
 Depuis la 0.9.0, Status se met à jour tout seul avec [Sparkle](https://sparkle-project.org). Toutes les
 6 h (et à chaque lancement), l'app lit `https://github.com/raphaelbentv/status/releases/latest/download/appcast.xml`,
 vérifie la signature EdDSA de la nouvelle version, la télécharge, puis l'installe à la fermeture suivante.
-Réglages › Mac : bouton « Rechercher » et interrupteur « Mises à jour automatiques ». Les autorisations
+Général : bouton « Rechercher » et interrupteur « Mises à jour automatiques ». Les autorisations
 (Accessibilité) survivent à une mise à jour, car elles sont liées au certificat Developer ID.
 
 Publier une version :
@@ -193,13 +244,13 @@ réinitialisation manuelle restent affichés séparément.
 - **Historique** : un point toutes les 5 min dans `~/Library/Application Support/Status/`
   (~2000 points, soit une semaine), rendu en sparkline sous chaque jauge. Ne contient que des
   identifiants de fenêtre et des pourcentages.
-- **Réglages** (onglet dédié) : lancement au démarrage, et choix de la jauge affichée dans la barre
+- **Réglages** : lancement au démarrage (Général), et choix de la jauge affichée dans la barre
   des menus. Les agrégats (« Claude sem. ») suivent le compte le plus contraint du fournisseur et
   changent donc de compte tout seuls ; un épinglage par compte est proposé dès qu'un fournisseur en
   a plusieurs. Les réglages sont regroupés en Apparence, Quotas, Alertes, Système et Raccourcis.
-- **Popup** : sélecteur de compte indépendant pour chaque fournisseur, jauges de consommation et
+- **Popup** : un clic sur un compte l'affiche en tête, jauges de consommation et
   pourcentage restant pour chaque fenêtre active, avec date de renouvellement. Ce choix ne modifie
-  pas la jauge épinglée dans la barre des menus. Les outils du Mac sont repliables.
+  pas la jauge épinglée dans la barre des menus. Chaque outil du Mac déplie ses commandes sous son bouton.
 - **Vue d’ensemble** : disponibilité selon les mesures récentes, compte le plus disponible et
   prochain renouvellement hebdomadaire par fournisseur ; tri par disponibilité, renouvellement ou nom.
   Les comptes sans mesure récente restent à actualiser ; leurs quotas ne sont jamais additionnés.
@@ -224,6 +275,9 @@ Native/StatusSleepInfo.{h,m}     ce qui retient la veille (assertions IOKit, Sle
                                  regroupement et filtrage purs, testés
 Native/Status.m            shell AppKit + WebKit : fenêtres, popover, comptes, préférences
 Resources/dashboard.html   fenêtre principale (WKWebView)
+Resources/dashboard.css    structure et typographie de la fenêtre, communes à tous les thèmes
+Resources/themes/<id>.css  couleurs et matière d'un thème, rien d'autre
+Resources/quota-view.js    cadran et calendrier des quotas, partagés par la fenêtre et le popup
 Resources/menubar.html     popover de la barre des menus (WKWebView)
 Resources/StatusIcon.icns  icône du Dock (sablier), générée depuis StatusIcon.svg avec
                            rsvg-convert + iconutil ; l'icône de la barre des menus est
@@ -290,7 +344,7 @@ et le reprend à son compte si l’autre outil le lève en cours de session. Le 
 
 ## Mode capot fermé à durée définie (0.8.5)
 
-Dans **Réglages → Système → Continuer capot fermé**, autoriser le service macOS,
+Dans **Outils → Continuer capot fermé**, autoriser le service macOS,
 puis choisir une durée de **1 à 240 minutes** et cliquer sur **Démarrer**.
 Le tableau de bord et le popup affichent le temps restant. Le mode température et
 la dépendance aux sondes SMC ont été retirés. L’autorisation ne démarre aucune session.
@@ -363,7 +417,7 @@ ou les notifications. Un repère dépassé n'est pas reporté ; l'instantané ex
 ## Icônes par fournisseur (0.8.1)
 
 La barre affiche deux icônes côte à côte, sans texte : OpenAI à gauche, Claude à droite.
-Réglages → Apparence → Icônes des fournisseurs permet de choisir indépendamment parmi
+Barre des menus → Icônes de quota permet de choisir indépendamment parmi
 six dessins de jauge : Double anneau, Capsules, Double arc, Anneau épais,
 Réservoir et 5 segments. Le choix reste indépendant pour chaque fournisseur.
 
@@ -421,7 +475,7 @@ Références : [installation classique avec Program et launchctl](https://develo
 
 ### Ventilateurs : Auto Apple et Boost temporaire
 
-Dans Réglages → Système et dans « Outils du Mac » du popup : boost de tous les
+Dans Outils et dans l'outil « Ventilos » du popup : boost de tous les
 ventilateurs à leur maximum SMC pendant 1 à 60 minutes, puis retour à Auto Apple.
 Le service macOS doit être mis à jour avec l’installateur fourni dans Status.
 Aucun démarrage n’a lieu pendant l’installation. Les vitesses réelles sont affichées ;

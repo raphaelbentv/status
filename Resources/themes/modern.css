@@ -1,0 +1,21 @@
+/* modern — le tableau de bord dans l'habillage des popups (popup.css), calqué sur iStat Menus : fond uni,
+   panneaux à filet fin, lignes serrées. Suit l'apparence claire ou sombre de
+   macOS. Les valeurs sont celles de popup.css : les deux doivent rester identiques. */
+[data-theme="modern"]{
+  color-scheme:dark light;
+  --bg:#1f1f21;--sidebar:#1a1a1c;--panel-bg:#232326;--panel-bg-strong:#1f1f21;
+  --text:#fff;--muted:#bcbcc0;--hair:#3a3a3d;--hair-strong:#4c4c50;
+  --soft:#2b2b2e;--soft-hover:#343438;
+  --blue:#3b7cf7;--blue-soft:rgba(59,124,247,.16);--purple:#f0913a;--purple-soft:rgba(240,145,58,.14);
+  --green:#6bba50;--amber:#ffa31a;--danger:#ff4f44;--chart-a:#3b7cf7;--chart-b:#e45f9d;
+  --track:#4a4a4e;--accent:#3b7cf7;
+  --grid:transparent;--bg-image:none;--bg-size:auto;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;--radius:7px;--clip:none;
+}
+@media (prefers-color-scheme:light){[data-theme="modern"]{
+  --bg:#f7f7f8;--sidebar:#efeff1;--panel-bg:#fff;--panel-bg-strong:#f7f7f8;
+  --text:#1c1c1e;--muted:#5b5b60;--hair:#d8d8dc;--hair-strong:#c3c3c9;--soft:#ececef;--soft-hover:#e3e3e7;
+  --blue:#1f66e5;--blue-soft:rgba(31,102,229,.1);--purple:#c2620f;--purple-soft:rgba(217,116,26,.1);
+  --green:#3f8a27;--amber:#a85f00;--danger:#d92d20;--chart-a:#2f72f2;--chart-b:#d94a8c;--track:#dcdce1;--accent:#1f66e5;
+}}
+html[data-theme="modern"] .shell{--on-accent:#fff}
