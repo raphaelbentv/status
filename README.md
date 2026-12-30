@@ -63,6 +63,17 @@ Barre des menus avec un aperçu dessiné par le code de la barre. Encre blanche 
 réservée aux alertes ; valeurs au corps de l'heure de macOS, unité plus petite, et quatre polices (système, étroite,
 arrondie, fixe). L'icône des quotas se choisit à part.
 
+Aspect des quotas (Général › Affichage des quotas), commun à la fenêtre et au popup : trois dispositions (calendrier,
+barres pleines, anneaux), quinze formes de jauge, dont celles d'origine (hachures, blocs, biseau, règle à curseur, néon,
+trait fin, capsule), et cinq cadrans. Tout est dans `Resources/quota-view.js` et `quota-view.css`.
+
+Icônes sur mesure (`Native/StatusBarItems.m`) : un widget peut être composé de briques, comme dans iStat Menus. Une
+brique est une donnée (processeur, GPU, charge, mémoire, disque, réseau, capteurs, batterie, quotas) et un dessin (nom,
+icône, historique, cœurs, jauge, camembert, anneau, valeur, deux lignes, activité, connexion, VPN, espace), avec ses
+couleurs par série, séparées pour barre sombre et barre claire, sa bordure, sa largeur et sa police. Cinq compositions
+prêtes à l'emploi complètent les cinq familles. Onze palettes habillent les icônes restées en « Auto » ; les popups ont
+la leur. Les aperçus des Réglages sont dessinés par le code de la barre, avec des valeurs d'exemple.
+
 Le popup des quotas a quatre niveaux, réglés dans son pied ou dans Barre des menus : éclair (une ligne par compte),
 résumé (cadran et calendrier), standard (compte choisi et outils), complet (deux colonnes, tous les comptes, la courbe
 des 7 jours et les coûts).

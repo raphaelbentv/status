@@ -88,6 +88,8 @@ NSDictionary<NSString *, NSNumber *> * _Nullable TMBatteryValues(NSDictionary *p
 // Types de cœurs « EEEEPP » ou « EEEEEEPPPPSS » (S : super cœurs) d'après le nombre de cœurs de chaque
 // niveau de performance, du plus rapide au plus lent. nil si le total ne correspond pas.
 NSString * _Nullable TMCoreTypesFromLevels(NSArray<NSNumber *> *counts, NSUInteger coreCount);
+NSString * _Nullable TMThisMacCoreTypes(void);   // « EEEEPPPP… » de ce Mac, nil avec un seul type de cœur
+BOOL TMScopedInterfacesHaveVPN(NSArray<NSString *> *names);
 
 // Valeur numérique d'une clé SMC (lecture seule), NAN si absente.
 double TMSMCReadNumber(const char *key);

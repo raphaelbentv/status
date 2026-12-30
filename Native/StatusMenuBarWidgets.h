@@ -76,6 +76,8 @@ BOOL TMWidgetShapeCarriesText(NSDictionary *readout, NSString *_Nullable shape);
 // Retourne toujours un dictionnaire ; hasValue=NO si la famille source manque.
 NSDictionary *TMWidgetReadout(NSString *widgetId, NSDictionary *snapshot);
 
+NSDictionary *TMWidgetReadoutStyled(NSString *widgetId, NSDictionary *snapshot, NSDictionary *_Nullable style);
+
 #pragma mark - Dessin (AppKit)
 
 // Icône d'un widget à partir de son readout, avec une forme et une couleur choisies.
@@ -94,10 +96,17 @@ NSDictionary *TMMatchedIconStyle(id _Nullable current, NSString *_Nullable famil
 // Niveau de détail du popup des quotas (0 à 3, 2 par défaut) et sa largeur en points.
 NSInteger TMQuotaDetailFromValue(id _Nullable value);
 CGFloat TMQuotaPanelWidth(NSInteger level);
+// Aspect des quotas (fenêtre et popup) : valeurs permises par clé, la première étant celle par défaut.
+NSArray<NSString *> *TMQuotaStyleValues(NSString *key);          // layout, shape, dial ; [] pour toute autre clé
+NSDictionary<NSString *, NSString *> *TMQuotaStyleFromValue(id _Nullable value);
 // Familles de dessins assortis : glyph, stack, tube, capsule, column. Avec le suffixe « Icon », sans texte.
 NSArray<NSString *> *TMIconFamilies(void);
 // PNG (2×, encre blanche) de la famille telle que la barre la dessine, pour les Réglages.
 NSData *_Nullable TMIconFamilyPreview(NSString *family);
+// Jeu d'icônes : une des familles ou une composition de briques (TMBarPresets).
+NSDictionary *TMIconSetStyle(id _Nullable current, NSString *set, NSString *widgetId);
+BOOL TMIconSetIsActive(NSString *set, NSArray<NSString *> *widgetIds, NSDictionary *_Nullable config);
+NSData *_Nullable TMIconSetPreview(NSString *set, NSString *_Nullable coreTypes);
 // Police des chiffres de la barre : system, condensed, rounded, mono ; toute autre valeur vaut system.
 NSArray<NSString *> *TMMenuBarFontStyles(void);
 NSString *TMMenuBarFontStyleFromValue(id _Nullable value);

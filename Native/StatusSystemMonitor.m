@@ -11,6 +11,9 @@
 #import <IOKit/ps/IOPowerSources.h>
 #import <IOKit/ps/IOPSKeys.h>
 #import <IOKit/storage/IOBlockStorageDriver.h>
+#import <SystemConfiguration/SystemConfiguration.h>
+#import <CFNetwork/CFNetwork.h>
+#import <netinet/in.h>
 
 // Horloge monotone pour les débits : l'horloge murale peut reculer (NTP), pas celle-ci.
 static NSTimeInterval TMMonotonicNow(void) {
@@ -477,6 +480,31 @@ static NSDictionary<NSString *, NSNumber *> *TMCollectGPU(void) {
     return values;
 }
 
+NSString *TMThisMacCoreTypes(void) {
+    int cores = 0;
+    size_t size = sizeof(cores);
+    return sysctlbyname("hw.logicalcpu", &cores, &size, NULL, 0) == 0 && cores > 0 ? TMCPUCoreTypes((natural_t)cores) : nil;
+}
+
+// Réseau joignable et VPN actif, lus dans la configuration locale : aucun paquet n'est envoyé.
+static BOOL TMNetworkIsUp(void) {
+    struct sockaddr_in any = { .sin_len = sizeof(any), .sin_family = AF_INET };
+    SCNetworkReachabilityRef route = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&any);
+    SCNetworkReachabilityFlags flags = 0;
+    BOOL read = route && SCNetworkReachabilityGetFlags(route, &flags);
+    if (route) CFRelease(route);
+    return read && (flags & kSCNetworkReachabilityFlagsReachable) && !(flags & kSCNetworkReachabilityFlagsConnectionRequired);
+}
+BOOL TMScopedInterfacesHaveVPN(NSArray<NSString *> *names) {
+    for (NSString *name in names) for (NSString *prefix in @[@"utun", @"ppp", @"ipsec", @"tap", @"tun"]) if ([name hasPrefix:prefix]) return YES;
+    return NO;
+}
+static BOOL TMVPNIsActive(void) {
+    NSDictionary *settings = CFBridgingRelease(CFNetworkCopySystemProxySettings());
+    NSDictionary *scoped = settings[@"__SCOPED__"];
+    return [scoped isKindOfClass:NSDictionary.class] && TMScopedInterfacesHaveVPN(scoped.allKeys);
+}
+
 // Réseau : total (clés rxBytesPerSec/txBytesPerSec) + par interface active (rx:en0, tx:en0…),
 // débit par delta. `state` porte les compteurs précédents par interface, plus l'horodatage.
 static const NSUInteger TMNetworkInterfaceCap = 8;  // les anneaux par clé ont un coût : on borne
@@ -523,6 +551,8 @@ static NSDictionary<NSString *, NSNumber *> *TMCollectNetwork(NSMutableDictionar
     if (first || !anyValid) return nil;
     values[@"rxBytesPerSec"] = @(round(rxTotal));
     values[@"txBytesPerSec"] = @(round(txTotal));
+    values[@"linkUp"] = @(TMNetworkIsUp());
+    values[@"vpn"] = @(TMVPNIsActive());
     // Total cumulé depuis le lancement : intégrale du débit (rate × temps écoulé). Robuste au
     // va-et-vient des interfaces et aux rebouclages de compteurs, contrairement à un simple delta
     // de compteurs absolus. Utile pour « données de la session » façon iStat.

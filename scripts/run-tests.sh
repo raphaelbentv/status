@@ -15,7 +15,7 @@ clang -fobjc-arc -I "$ROOT/Native" -framework Foundation -framework IOKit -frame
   "$ROOT/Native/StatusApiCredits.m" "$ROOT/Native/StatusAwake.m" "$ROOT/Native/StatusRamCleaner.m" "$ROOT/Native/StatusSleepInfo.m" \
   "$ROOT/Native/StatusKeyboardLock.m" "$ROOT/Native/StatusSystemMonitor.m" "$ROOT/Native/StatusPanelInfo.m" \
   "$ROOT/Native/StatusCost.m" "$ROOT/Native/StatusFx.m" \
-  "$ROOT/Native/StatusDisplays.m" "$ROOT/Native/StatusMenuBarWidgets.m" "$ROOT/Native/StatusCodexServer.m" \
+  "$ROOT/Native/StatusDisplays.m" "$ROOT/Native/StatusMenuBarWidgets.m" "$ROOT/Native/StatusBarItems.m" "$ROOT/Native/StatusCodexServer.m" \
   "$ROOT/Native/StatusI18n.m" \
   -o "$BUILD/native-tests"
 "$BUILD/native-tests"

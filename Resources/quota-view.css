@@ -25,6 +25,45 @@
 .tube{position:absolute;top:4px;height:8px;border-radius:8px;background:var(--track)}
 .tube>i{position:absolute;top:0;bottom:0;right:0;border-radius:inherit}
 .axis::after{content:"";position:absolute;left:calc(50% - 1px);top:0;width:2px;height:16px;border-radius:2px;background:var(--text)}
+.tube.from-left>i{right:auto;left:0}
+/* Formes de jauge au choix. La couleur du compte arrive par `color`, le bout mobile est ::after. */
+.bar{position:absolute;top:4px;height:8px;border-radius:8px;background:var(--track)}
+.bar>i{position:absolute;top:0;bottom:0;right:0;border-radius:inherit;background:currentColor}
+.bar.from-left>i{right:auto;left:0}
+.bar>i::after{position:absolute;left:0}.bar.from-left>i::after{left:auto;right:0}
+.bar.g-pill{top:1px;height:14px;border-radius:14px}
+.bar.g-line{top:6px;height:3px;border-radius:3px}
+.bar.g-neon{top:3px;height:10px;border-radius:10px;background:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 50%,transparent)}
+.bar.g-neon>i{box-shadow:0 0 10px currentColor}.bar.g-neon>i::before{content:"";position:absolute;inset:4px 5px;border-radius:2px;background:rgb(255 255 255/.85)}
+.bar.g-hatch{top:2px;height:12px;border-radius:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--track) calc(10% - 1px) 10%);box-shadow:inset 0 0 0 1px var(--track)}
+.bar.g-hatch>i{background:repeating-linear-gradient(115deg,currentColor 0 4px,color-mix(in srgb,currentColor 55%,transparent) 4px 6px)}.bar.g-hatch>i::after{content:"";top:0;bottom:0;width:2px;background:var(--text)}
+.bar.g-blocks{top:2px;height:12px;border-radius:0;-webkit-mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px);mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px)}
+.bar.g-slant{top:3px;height:10px;border-radius:2px;transform:skewX(-22deg);background:none;box-shadow:inset 0 0 0 1px var(--track)}
+.bar.g-slant>i{background:linear-gradient(270deg,color-mix(in srgb,currentColor 35%,transparent),currentColor)}.bar.g-slant.from-left>i{background:linear-gradient(90deg,color-mix(in srgb,currentColor 35%,transparent),currentColor)}
+.bar.g-slant>i::after{content:"";top:0;bottom:0;width:3px;background:var(--text)}
+.bar.g-cursor{top:4px;height:8px;border-radius:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--track) calc(10% - 1px) 10%);box-shadow:inset 0 0 0 1px var(--track)}
+.bar.g-cursor>i{background:linear-gradient(270deg,color-mix(in srgb,currentColor 18%,transparent),currentColor)}.bar.g-cursor.from-left>i{background:linear-gradient(90deg,color-mix(in srgb,currentColor 18%,transparent),currentColor)}
+.bar.g-cursor>i::after{content:"";top:-4px;bottom:-4px;width:2px;background:var(--text);box-shadow:0 0 7px currentColor}
+.bar.g-knob{top:6px;height:4px;border-radius:4px}.bar.g-knob>i::after{content:"";top:-5px;width:14px;height:14px;margin:0 -7px;box-sizing:border-box;border-radius:50%;background:var(--text);border:3px solid currentColor}
+.bar.g-needle{top:3px;height:4px;border-radius:1px}.bar.g-needle>i::after{content:"";top:5px;margin:0 -5px;border:5px solid transparent;border-top:0;border-bottom:7px solid currentColor}
+.bar.g-beads{top:3px;height:10px;border-radius:0;-webkit-mask:radial-gradient(circle 3.6px,#000 92%,transparent) 0 50%/10px 10px;mask:radial-gradient(circle 3.6px,#000 92%,transparent) 0 50%/10px 10px}
+.bar.g-ticks{top:1px;height:14px;border-radius:0;-webkit-mask:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px);mask:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px)}
+.bar.g-stairs{top:0;height:16px;border-radius:0;clip-path:polygon(0 100%,0 0,100% 72%,100% 100%);-webkit-mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px)}
+.bar.g-stairs.from-left{clip-path:polygon(0 72%,100% 0,100% 100%,0 100%)}
+.bar.g-heat{container-type:inline-size}.bar.g-heat>i{overflow:hidden;background:none}
+.bar.g-heat>i::after{content:"";top:0;bottom:0;left:auto;right:0;width:100cqw;background:linear-gradient(270deg,var(--crit),var(--warn) 35%,var(--green) 75%)}
+.bar.g-heat.from-left>i::after{right:auto;left:0;background:linear-gradient(90deg,var(--crit),var(--warn) 35%,var(--green) 75%)}
+/* Barres pleine largeur et anneaux, les deux autres dispositions. */
+.axis.full::after{content:none}.axis.full u{position:absolute;top:-4px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-top:5px solid var(--text);border-bottom:0;opacity:.8}
+.lane.wide{padding:7px 8px 6px}.lane.wide .v{margin-left:auto;font-weight:600}.lane.wide .axis{margin-top:6px}
+.lane-f{display:flex;justify-content:space-between;gap:8px;margin-top:3px;line-height:15px}.lane-f .fast{font-size:11px}
+.cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin:0 -8px}
+.lane.cell{width:auto;margin:0;padding:8px 6px;display:grid;justify-items:center;gap:2px;text-align:center;min-width:0}.lane.cell .k{max-width:100%;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane.cell .value{font-size:15px;font-weight:600}.lane.cell .value small{font-size:10px}
+/* Cadrans. La trame que certains thèmes posent sur les arcs n'a pas de sens sur les autres. */
+.dial:not(.d-arcs)>svg{-webkit-mask:none!important;mask:none!important}
+.dial>svg.flat{transform:none}
+.hero:has(.d-digits){grid-template-columns:auto 1fr;gap:20px}.hero .dial.d-digits{width:auto!important;height:auto!important}
 .days{position:relative;height:28px;font-size:10px;line-height:13px;color:var(--dim)}
 .days span{position:absolute;top:14px;transform:translateX(-50%)}.days .now{top:0;left:50%;color:var(--text);font-size:11px}.days .today{color:var(--text);font-weight:600}
 /* Détails d'un compte, courbe des 7 jours et tableau des coûts. */

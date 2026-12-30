@@ -90,8 +90,8 @@ const WIDGET_PALETTE={blue:'#4C90FF',sky:'#66C2FF',cyan:'#4CCCE6',teal:'#2EC4B6'
   amber:'#FFBF40',orange:'#FF9933',vermilion:'#FF6B3D',coral:'#FF7F7A',red:'#FF615A',pink:'#FF73B3',magenta:'#E04FD8',purple:'#AD85FF',
   violet:'#8A5CF6',indigo:'#5B6CFF',lavender:'#C9B8FF',brown:'#A9744F',sand:'#D9C7A0',gray:'#9EA9B8',slate:'#6B7A90',white:'#F2F4F8'};
 // Liste blanche des éléments colorables, par widget (alignée sur TMWidgetElementKeys côté natif).
-const ELEMENTS={cpu:['curve','super','perf','eff','user','system'],memory:['curve','app','wired','compressed','cache'],gpu:['curve','renderer','tiler'],
-  network:['down','up'],temperature:['curve'],battery:['curve'],disk:['read','write','volumes']};
+const ELEMENTS={cpu:['head','curve','super','perf','eff','user','system'],memory:['head','curve','app','wired','compressed','cache'],gpu:['head','curve','renderer','tiler'],
+  network:['head','down','up'],temperature:['head','curve'],battery:['head','curve'],disk:['head','read','write','volumes']};
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 // Valeur CSS choisie pour un élément (nom de palette → hexadécimal, « #RRGGBB » tel quel), ou null :
 // widget ou élément hors liste blanche, valeur absente ou invalide.
@@ -120,7 +120,9 @@ const watts=v=>!fin(v)?'—':v>0&&v<1?Math.round(v*1000)+' mW':I.numMax(v,1)+' W
 // Majuscule initiale d'une valeur en toutes lettres (« en charge » → « En charge »).
 const up=s=>String(s).replace(/^./,c=>c.toUpperCase());
 const card=(inner,attrs='')=>inner?`<section class="p-c"${attrs}>${inner}</section>`:'';
-const title=(label,right='')=>`<div class="p-t"><h2>${label}</h2>${right?`<span>${right}</span>`:''}</div>`;
+// Couleur des en-têtes : réglable par widget, comme chaque série.
+const headStyle=()=>{const c=elChosen(cur(),'head');return c?` style="color:${c}"`:''};
+const title=(label,right='')=>`<div class="p-t"><h2${headStyle()}>${label}</h2>${right?`<span>${right}</span>`:''}</div>`;
 const dot=color=>`<i class="dot" style="background:${color}"></i>`;
 const row=(k,v,{color='',after='',cls=''}={})=>`<div class="p-r">${color?dot(color):''}<span class="k${/^macOS/.test(k)?'':' cap'}">${k}</span><span class="v${cls&&cls!=='ok'?' '+cls:''}">${v}</span>${after}</div>`;
 // Anneau : segments [{v (0–100), color}], départ en haut, sens horaire.
@@ -309,7 +311,7 @@ function renderNetwork(){
   const all=[...new Set(Object.keys(n).filter(k=>k.startsWith('rx:')).map(k=>k.slice(3)))],sum=nm=>(n['rx:'+nm]||0)+(n['tx:'+nm]||0);
   const active=all.filter(nm=>sum(nm)>0).sort((a,b)=>sum(b)-sum(a)),hidden=all.length-active.length;
   const two=(a,b)=>`<span class="v cols">${withUnit(a)}</span><span class="v cols">${withUnit(b)}</span>`;
-  const heads=label=>`<div class="p-r"><div class="p-t" style="flex:1"><h2>${label}</h2></div><span class="cols">↑</span><span class="cols">↓</span></div>`;
+  const heads=label=>`<div class="p-r"><div class="p-t" style="flex:1"><h2${headStyle()}>${label}</h2></div><span class="cols">↑</span><span class="cols">↓</span></div>`;
   const links=(net.primary?card(`<div class="p-r">${GLYPH[net.primary.kind]||GLYPH.other}<span class="k app">${esc(net.primary.name)}</span>${wifiInfo(net.primary)}</div>`):'')
     +(net.vpns||[]).map(v=>card(`<div class="p-r">${GLYPH.vpn}<span class="k app">${esc(v.name)}</span>${fin(v.seconds)?val(fmtSpan(v.seconds)):''}</div>`)).join('');
   const ips=(label,list,right='')=>(list||[]).length?card(title(label,right)+list.map(a=>`<div class="ip" title="${t('pop.copy')}" data-ip="${esc(a)}" onmousedown="copyIP(this.dataset.ip)">${copied===a?t('pop.copied'):esc(a)}</div>`).join('')):'';
@@ -516,7 +518,7 @@ function renderDisk(){
   return (on('chart')?card(`<div class="net-h">${head(n.writeBytesPerSec,t('w.disk.write'),cWr)}${head(n.readBytesPerSec,t('w.disk.read'),cRd)}</div>`+bars([serie(f,'writeBytesPerSec',cWr)],{h:62,down:serie(f,'readBytesPerSec',cRd)}),' data-s="chart"'):'')
     +(level()===0||!vols||!on('volumes')?card(row(t('w.disk.systemVolume'),fin(n.freeBytes)?t('pop.disk.free',{v:fmtSize(n.freeBytes)}):pc(n.usedPercent),{cls:sev(n.usedPercent,80,90)})+gauge(n.usedPercent,sevColor(sev(n.usedPercent,80,90),'var(--accent)'))):'')
     +(vis('volumes',1)&&vols?card(title(t('w.disk.volumes'))+vols,' data-s="volumes"'):'')
-    +(vis('processes',1)?card(`<div class="p-r"><div class="p-t" style="flex:1"><h2>${t('pop.processes')}</h2></div><span class="cols" title="${t('w.disk.write')}">${t('pop.w')}</span><span class="cols" title="${t('w.disk.read')}">${t('pop.r')}</span></div>`+apps(panel?.diskProcs,L>=2?10:5,a=>`<span class="v cols">${withUnit(fmtSize(a.tx))}</span><span class="v cols">${withUnit(fmtSize(a.rx))}</span>`),' data-s="processes"'):'')
+    +(vis('processes',1)?card(`<div class="p-r"><div class="p-t" style="flex:1"><h2${headStyle()}>${t('pop.processes')}</h2></div><span class="cols" title="${t('w.disk.write')}">${t('pop.w')}</span><span class="cols" title="${t('w.disk.read')}">${t('pop.r')}</span></div>`+apps(panel?.diskProcs,L>=2?10:5,a=>`<span class="v cols">${withUnit(fmtSize(a.tx))}</span><span class="v cols">${withUnit(fmtSize(a.rx))}</span>`),' data-s="processes"'):'')
     +(L>=2?stats([{label:t('w.disk.read'),values:f.series?.readBytesPerSec},{label:t('w.disk.write'),values:f.series?.writeBytesPerSec}],v=>withUnit(fmtSize(v))):'');
 }
 const RENDERERS={cpu:renderCPU,memory:renderMemory,gpu:renderGPU,network:renderNetwork,temperature:renderTemperature,battery:renderBattery,disk:renderDisk};
@@ -572,6 +574,15 @@ function syncPanelHeight(){
   send('resizeWidgetPanel',{id:widgetId,height:h});
 }
 // N'écrit que ce qui a changé : le pied garde ses boutons d'un tick à l'autre, donc ses clics et infobulles.
+// Palette choisie pour les popups : elle remplace l'accent et les couleurs de série du thème.
+function applyPopupColors(list){
+  const root=document.documentElement,own=Array.isArray(list)&&list.length===3&&list.every(v=>/^#[0-9a-fA-F]{6}$/.test(v))?list:null;
+  if(!root.style?.setProperty)return;
+  const lum=own?[1,3,5].reduce((a,i,k)=>a+parseInt(own[0].slice(i,i+2),16)*[.299,.587,.114][k],0):0;
+  const vars={'--accent':own?.[0],'--blue':own?.[0],'--pink':own?.[1],'--yellow':own?.[2],'--on-accent':own?(lum>150?'black':'white'):null};
+  for(const [k,v] of Object.entries(vars))if(v)root.style.setProperty(k,v);else root.style.removeProperty(k);
+  if(own)root.dataset.palette='own';else delete root.dataset.palette;
+}
 function put(selector,html){
   if(written[selector]===html)return;
   document.querySelector(selector).innerHTML=html;written[selector]=html;
@@ -580,6 +591,7 @@ function render(){
   const r=isGrouped()?renderGrouped:has(RENDERERS,widgetId)?RENDERERS[widgetId]:null;
   if(!r)return;
   document.documentElement.dataset.theme=metrics?.prefs?.theme||'modern';
+  applyPopupColors(metrics?.prefs?.popupColors);
   document.documentElement.dataset.mode=isGrouped()?'grouped':'separate';
   const key=widgetId+':'+level()+(isGrouped()?':'+groupedIds().join(','):'');
   if(key!==renderedKey){pushedHeight=0;renderedKey=key}

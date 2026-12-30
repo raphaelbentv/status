@@ -1,5 +1,7 @@
 #import "StatusI18n.h"
 #import "StatusMenuBarWidgets.h"
+#import "StatusMenuBarDrawing.h"
+#import "StatusBarItems.h"
 #import <CoreText/CoreText.h>  // kNumberSpacingType
 
 #pragma mark - Catalogue
@@ -29,13 +31,13 @@ NSArray<NSString *> *TMArrayByMovingItem(NSArray<NSString *> *list, NSString *it
 #pragma mark - Accès au snapshot
 
 // `now` d'une famille du snapshot, ou nil si la famille n'a pas répondu ce tick.
-static NSDictionary *TMFamilyNow(NSDictionary *snapshot, NSString *familyId) {
+NSDictionary *TMFamilyNow(NSDictionary *snapshot, NSString *familyId) {
     for (NSDictionary *family in snapshot[@"families"])
         if ([family[@"id"] isEqual:familyId]) return family[@"now"];
     return nil;
 }
 
-static NSArray<NSNumber *> *TMFamilySeries(NSDictionary *snapshot, NSString *familyId, NSString *key) {
+NSArray<NSNumber *> *TMFamilySeries(NSDictionary *snapshot, NSString *familyId, NSString *key) {
     for (NSDictionary *family in snapshot[@"families"])
         if ([family[@"id"] isEqual:familyId]) {
             NSArray *series = family[@"series"][key];
@@ -60,16 +62,17 @@ BOOL TMWidgetUsesAccounts(NSString *widgetId) {
     return TMWidgetIsQuota(widgetId) || TMWidgetIsApi(widgetId);
 }
 
-static NSNumber *TMNum(id value) { return [value isKindOfClass:NSNumber.class] ? value : nil; }
+NSNumber *TMNum(id value) { return [value isKindOfClass:NSNumber.class] ? value : nil; }
 
 // « 2,4 » plutôt que « 2.4 » hors anglais, comme dans les popups.
-static NSString *TMLocalDecimal(NSString *text) {
+NSString *TMLocalDecimal(NSString *text) {
     return [TMLanguage() isEqual:@"en"] ? text : [text stringByReplacingOccurrencesOfString:@"." withString:@","];
 }
 
 // Débit en octets/s → texte court (« 74 Ko/s »). Même échelle que les surfaces web.
 static BOOL TMRatesInBits;
 void TMSetNetworkRatesInBits(BOOL bits) { TMRatesInBits = bits; }
+BOOL TMNetworkRatesInBits(void) { return TMRatesInBits; }
 
 // Bits par seconde, à la façon des opérateurs et d'iStat : multiples de 1000 (« 773 Kb/s »).
 NSString *TMFormatBitRate(double bytesPerSec) {
@@ -80,7 +83,7 @@ NSString *TMFormatBitRate(double bytesPerSec) {
     return TMLocalDecimal([NSString stringWithFormat:unit && value < 10 ? @"%.1f %s" : @"%.0f %s", value, units[unit]]);
 }
 
-static NSString *TMFmtRate(double bytesPerSec) {
+NSString *TMFmtRate(double bytesPerSec) {
     const char *units[] = { "o/s", "Ko/s", "Mo/s", "Go/s" };
     int i = 0;
     double v = bytesPerSec;
@@ -88,10 +91,10 @@ static NSString *TMFmtRate(double bytesPerSec) {
     if (i == 0) return [NSString stringWithFormat:@"%.0f %s", v, units[i]];
     return TMLocalDecimal([NSString stringWithFormat:(v < 10 ? @"%.1f %s" : @"%.0f %s"), v, units[i]]);
 }
-static NSString *TMNetworkRate(double bytesPerSec) { return TMRatesInBits ? TMFormatBitRate(bytesPerSec) : TMFmtRate(bytesPerSec); }
+NSString *TMNetworkRate(double bytesPerSec) { return TMRatesInBits ? TMFormatBitRate(bytesPerSec) : TMFmtRate(bytesPerSec); }
 
 // Durée en minutes → « 2 h 14 » / « 45 min ».
-static NSString *TMFmtMinutes(long long minutes) {
+NSString *TMFmtMinutes(long long minutes) {
     if (minutes <= 0) return @"";
     long long h = minutes / 60, m = minutes % 60;
     return h ? [NSString stringWithFormat:@"%lld h %02lld", h, m] : [NSString stringWithFormat:@"%lld min", m];
@@ -102,7 +105,7 @@ static NSString *TMFmtMinutes(long long minutes) {
 // Sévérité d'un widget (0 normal, 1 avertissement, 2 critique). Volontairement rare : seuls des
 // états réellement anormaux colorent l'icône — un CPU chargé n'est pas une urgence (même
 // philosophie que la jauge quota, qui ne teinte qu'en alerte).
-static NSInteger TMWidgetSeverity(NSString *widgetId, NSDictionary *snapshot) {
+NSInteger TMWidgetSeverity(NSString *widgetId, NSDictionary *snapshot) {
     if ([widgetId isEqual:@"temperature"]) {
         NSNumber *t = TMNum(TMFamilyNow(snapshot, @"sensors")[@"tempC"]);
         if (t) { if (t.doubleValue >= 95) return 2; if (t.doubleValue >= 85) return 1; }
@@ -303,6 +306,16 @@ NSDictionary *TMWidgetReadout(NSString *widgetId, NSDictionary *snapshot) {
     return r;
 }
 
+// Mesures d'un widget avec son réglage : une composition sur mesure emporte ses briques déjà résolues.
+NSDictionary *TMWidgetReadoutStyled(NSString *widgetId, NSDictionary *snapshot, NSDictionary *style) {
+    NSDictionary *readout = TMWidgetReadout(widgetId, snapshot);
+    NSArray *items = [style[@"shape"] isEqual:TMBarCustomShape] ? TMBarItemsNormalized(style[@"items"]) : @[];
+    if (!items.count) return readout;
+    NSMutableDictionary *full = [readout mutableCopy];
+    full[@"items"] = TMBarItemsResolve(items, snapshot);
+    return full;
+}
+
 #pragma mark - Dessin (AppKit)
 
 // Palette nommée pour les widgets : (nom, #RRGGBB) dans l'ordre d'affichage des Réglages. Source de
@@ -373,13 +386,13 @@ NSArray<NSString *> *TMWidgetElementKeys(NSString *widgetId) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         elements = @{
-            @"cpu":         @[@"curve", @"super", @"perf", @"eff", @"user", @"system"],
-            @"memory":      @[@"curve", @"app", @"wired", @"compressed", @"cache"],
-            @"gpu":         @[@"curve", @"renderer", @"tiler"],
-            @"network":     @[@"down", @"up"],
-            @"temperature": @[@"curve"],
-            @"battery":     @[@"curve"],
-            @"disk":        @[@"read", @"write", @"volumes"],
+            @"cpu":         @[@"head", @"curve", @"super", @"perf", @"eff", @"user", @"system"],
+            @"memory":      @[@"head", @"curve", @"app", @"wired", @"compressed", @"cache"],
+            @"gpu":         @[@"head", @"curve", @"renderer", @"tiler"],
+            @"network":     @[@"head", @"down", @"up"],
+            @"temperature": @[@"head", @"curve"],
+            @"battery":     @[@"head", @"curve"],
+            @"disk":        @[@"head", @"read", @"write", @"volumes"],
         };
     });
     return [widgetId isKindOfClass:NSString.class] ? (elements[widgetId] ?: @[]) : @[];
@@ -388,10 +401,11 @@ NSArray<NSString *> *TMWidgetElementKeys(NSString *widgetId) {
 // Encre finale d'un widget : la sévérité prime toujours (ambre/rouge = alerte, quelle que soit la
 // couleur choisie) ; sinon la couleur nommée si donnée ; sinon template neutre (macOS l'inverse
 // selon le thème de la barre).
-static NSColor *TMResolveWidgetInk(NSString *colorName, NSInteger severity, BOOL *outTemplate) {
+static NSColor *TMResolveWidgetInk(NSString *colorName, NSInteger severity, BOOL palette, BOOL *outTemplate) {
+    if (!TMBarAlertColors()) severity = 0;
     if (severity >= 2) { if (outTemplate) *outTemplate = NO; return TMWidgetNamedColor(@"red"); }
     if (severity == 1) { if (outTemplate) *outTemplate = NO; return TMWidgetNamedColor(@"amber"); }
-    NSColor *named = TMWidgetNamedColor(colorName);
+    NSColor *named = TMWidgetNamedColor(colorName) ?: (palette ? TMWidgetNamedColor(TMBarPaletteMain()) : nil);
     if (named) { if (outTemplate) *outTemplate = NO; return named; }
     if (outTemplate) *outTemplate = YES;
     return NSColor.blackColor;
@@ -406,12 +420,12 @@ static void TMDrawDashLen(NSColor *ink, CGFloat cx, CGFloat cy, CGFloat half) {
     [dash stroke];
 }
 
-static void TMDrawDash(NSColor *ink, CGFloat cx, CGFloat cy) { TMDrawDashLen(ink, cx, cy, 2.4); }
+void TMDrawDash(NSColor *ink, CGFloat cx, CGFloat cy) { TMDrawDashLen(ink, cx, cy, 2.4); }
 
 // Image vectorielle : le dessin est rejoué à la résolution réelle de l'écran (pas de bitmap figé
 // à l'échelle 1× ou 2×), donc des arcs nets partout. Réservée aux formes qui n'ont pas besoin de
 // l'effacement (blend clear) de l'éclair de la pile, dessiné, lui, dans un bitmap.
-static NSImage *TMVectorImage(NSSize size, BOOL isTemplate, void (^draw)(void)) {
+NSImage *TMVectorImage(NSSize size, BOOL isTemplate, void (^draw)(void)) {
     NSImage *image = [NSImage imageWithSize:size flipped:NO drawingHandler:^BOOL(NSRect dst) {
         draw();
         return YES;
@@ -420,7 +434,7 @@ static NSImage *TMVectorImage(NSSize size, BOOL isTemplate, void (^draw)(void)) 
     return image;
 }
 
-static CGFloat TMUnit(double v) { return (CGFloat)(v < 0 ? 0 : v > 1 ? 1 : v); }
+CGFloat TMUnit(double v) { return (CGFloat)(v < 0 ? 0 : v > 1 ? 1 : v); }
 
 // Opacité de la piste (partie « vide ») d'une forme : un peu plus marquée en template, où
 // l'opacité est la seule nuance disponible.
@@ -437,21 +451,21 @@ static void TMStrokeArc(NSPoint c, CGFloat radius, CGFloat startDeg, CGFloat end
     [arc stroke];
 }
 
-static void TMStrokeCircle(NSPoint c, CGFloat radius, CGFloat lineWidth, NSColor *color) {
+void TMStrokeCircle(NSPoint c, CGFloat radius, CGFloat lineWidth, NSColor *color) {
     NSBezierPath *circle = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - radius, c.y - radius, 2 * radius, 2 * radius)];
     circle.lineWidth = lineWidth;
     [color setStroke];
     [circle stroke];
 }
 
-static void TMFillCircle(NSPoint c, CGFloat radius, NSColor *color) {
+void TMFillCircle(NSPoint c, CGFloat radius, NSColor *color) {
     [color setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - radius, c.y - radius, 2 * radius, 2 * radius)] fill];
 }
 
 // Texte posé par sa ligne de base (et non par sa boîte typographique) : c'est ce qui permet de
 // centrer un chiffre sur la hauteur de ses chiffres plutôt que sur celle de la police.
-static void TMDrawTextAt(NSString *text, NSFont *font, NSColor *color, CGFloat x, CGFloat baseline,
+void TMDrawTextAt(NSString *text, NSFont *font, NSColor *color, CGFloat x, CGFloat baseline,
                          NSTextAlignment alignment, CGFloat kern) {
     if (!text.length) return;
     NSDictionary *attrs = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: color,
@@ -462,7 +476,7 @@ static void TMDrawTextAt(NSString *text, NSFont *font, NSColor *color, CGFloat x
     [text drawAtPoint:NSMakePoint(left, baseline + font.descender) withAttributes:attrs];
 }
 
-static CGFloat TMTextWidth(NSString *text, NSFont *font, CGFloat kern) {
+CGFloat TMTextWidth(NSString *text, NSFont *font, CGFloat kern) {
     if (!text.length) return 0;
     return [text sizeWithAttributes:@{ NSFontAttributeName: font, NSKernAttributeName: @(kern) }].width;
 }
@@ -954,16 +968,16 @@ NSColor *TMMenuBarNeutralInk(void) {
     return [NSColor colorWithWhite:TMDrawingAppearanceIsDark() ? 1 : 0 alpha:0.88];  // même intensité que les images teintées par le système
 }
 
-static void TMStrokeRound(NSRect rect, CGFloat radius, CGFloat width, NSColor *color) {
+void TMStrokeRound(NSRect rect, CGFloat radius, CGFloat width, NSColor *color) {
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius];
     path.lineWidth = width; [color setStroke]; [path stroke];
 }
-static void TMFillRound(NSRect rect, CGFloat radius, NSColor *color) {
+void TMFillRound(NSRect rect, CGFloat radius, NSColor *color) {
     if (rect.size.width <= 0 || rect.size.height <= 0) return;
     CGFloat r = MIN(radius, MIN(rect.size.width, rect.size.height) / 2);
     [color setFill]; [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:r yRadius:r] fill];
 }
-static void TMFlowArrow(CGFloat cx, CGFloat cy, CGFloat half, BOOL up, CGFloat width, NSColor *color) {
+void TMFlowArrow(CGFloat cx, CGFloat cy, CGFloat half, BOOL up, CGFloat width, NSColor *color) {
     CGFloat d = up ? 1 : -1, head = half * 0.8;
     NSBezierPath *path = [NSBezierPath bezierPath];
     path.lineWidth = width; path.lineCapStyle = NSLineCapStyleRound; path.lineJoinStyle = NSLineJoinStyleRound;
@@ -978,6 +992,20 @@ NSInteger TMQuotaDetailFromValue(id value) {
     double level = [value doubleValue];
     return level == 0 || level == 1 || level == 2 || level == 3 ? (NSInteger)level : 2;
 }
+// Mêmes listes que LAYOUTS, SHAPES et DIALS de quota-view.js (un test les compare).
+NSArray<NSString *> *TMQuotaStyleValues(NSString *key) {
+    return @{ @"layout": @[@"calendar", @"bars", @"rings"],
+              @"shape": @[@"theme", @"tube", @"pill", @"line", @"neon", @"hatch", @"blocks", @"slant", @"cursor", @"knob", @"needle", @"beads", @"ticks", @"stairs", @"heat"],
+              @"dial": @[@"arcs", @"ticks", @"half", @"level", @"digits"] }[key] ?: @[];
+}
+NSDictionary<NSString *, NSString *> *TMQuotaStyleFromValue(id value) {
+    NSMutableDictionary *style = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"layout", @"shape", @"dial"]) {
+        id one = [value isKindOfClass:NSDictionary.class] ? value[key] : nil;
+        style[key] = one && [TMQuotaStyleValues(key) containsObject:one] ? one : TMQuotaStyleValues(key).firstObject;
+    }
+    return style;
+}
 CGFloat TMQuotaPanelWidth(NSInteger level) { return level <= 0 ? 276 : level >= 3 ? 760 : 320; }
 
 #pragma mark - Police de la barre
@@ -987,6 +1015,7 @@ NSArray<NSString *> *TMMenuBarFontStyles(void) { return @[@"system", @"condensed
 NSString *TMMenuBarFontStyleFromValue(id value) {
     return [value isKindOfClass:NSString.class] && [TMMenuBarFontStyles() containsObject:value] ? value : @"system";
 }
+NSString *TMCurrentBarFontStyle(void) { return TMBarFontStyle; }
 void TMSetMenuBarFontStyle(id style) { TMBarFontStyle = TMMenuBarFontStyleFromValue(style); }
 
 // Police système dans la variante choisie, toujours à chiffres de même largeur : la barre ne tremble pas.
@@ -1002,7 +1031,7 @@ NSFont *TMMenuBarFont(CGFloat size, NSFontWeight weight) {
     return [NSFont fontWithDescriptor:descriptor size:size] ?: base;
 }
 // Au corps de la barre, l'interlettrage optique de San Francisco écarte trop les chiffres.
-static CGFloat TMBarKern(CGFloat size) {
+CGFloat TMBarKern(CGFloat size) {
     CGFloat k = [TMBarFontStyle isEqual:@"mono"] ? -0.045 : [TMBarFontStyle isEqual:@"condensed"] ? -0.008 : -0.026;
     return k * size;
 }
@@ -1036,7 +1065,7 @@ static NSString *TMShortLabel(NSDictionary *readout) {
 }
 
 // Nombre + unité posés sur la même ligne de base. Renvoie la largeur ; `draw` à NO ne fait que mesurer.
-static CGFloat TMValueRun(NSArray<NSString *> *parts, CGFloat size, NSFontWeight weight, CGFloat x, CGFloat baseline, NSColor *ink, BOOL draw) {
+CGFloat TMValueRun(NSArray<NSString *> *parts, CGFloat size, NSFontWeight weight, CGFloat x, CGFloat baseline, NSColor *ink, BOOL draw) {
     BOOL degree = [parts[1] isEqual:@"°"];
     NSFont *number = TMMenuBarFont(size, weight), *unit = degree ? number : TMMenuBarFont(round(size * 0.73 * 2) / 2, weight);
     CGFloat kern = TMBarKern(size), width = TMTextWidth(parts[0], number, kern), gap = parts[1].length && !degree ? size * 0.07 : 0;
@@ -1061,8 +1090,8 @@ static CGFloat TMValueWidth(NSDictionary *readout, CGFloat size, NSFontWeight we
 }
 
 // Pictogramme d'un widget dans une cellule de 18 pt : contour neutre, niveau plein.
-static CGFloat TMPictoWidth(NSDictionary *readout) { return [readout[@"widget"] isEqual:@"temperature"] ? 11 : [readout[@"dual"] boolValue] ? 16 : 18; }
-static void TMDrawPicto(NSDictionary *readout, NSColor *ink, NSColor *level) {
+CGFloat TMPictoWidth(NSDictionary *readout) { return [readout[@"widget"] isEqual:@"temperature"] ? 11 : [readout[@"dual"] boolValue] ? 16 : 18; }
+void TMDrawPicto(NSDictionary *readout, NSColor *ink, NSColor *level) {
     NSString *widget = [readout[@"widget"] isKindOfClass:NSString.class] ? readout[@"widget"] : @"";
     BOOL hasValue = [readout[@"hasValue"] boolValue];
     const CGFloat f = hasValue ? TMUnit([readout[@"fraction"] doubleValue]) : 0, line = 1.4;
@@ -1262,26 +1291,36 @@ NSDictionary *TMMatchedIconStyle(id current, NSString *family) {
     return style;
 }
 
-// Aperçu d'une famille, dessiné par le même code que la barre : valeurs d'exemple, encre blanche.
-NSData *TMIconFamilyPreview(NSString *family) {
-    NSDictionary *sample = @{ @"families": @[ @{ @"id": @"cpu", @"now": @{ @"total": @42 } }, @{ @"id": @"ram", @"now": @{ @"usedPercent": @78, @"pressureLevel": @1 } },
-        @{ @"id": @"sensors", @"now": @{ @"tempC": @61 } }, @{ @"id": @"network", @"now": @{ @"rxBytesPerSec": @2411724, @"txBytesPerSec": @75776 } } ] };
-    NSMutableArray *segments = [NSMutableArray array];
-    for (NSString *wid in @[@"cpu", @"memory", @"temperature", @"network"])
-        [segments addObject:[TMWidgetBarSegment segmentWithImage:TMWidgetImageStyled(TMWidgetReadout(wid, sample), family, nil) title:nil]];
-    NSImage *bar = TMWidgetBarImage(segments, 14);
-    NSInteger scale = 2, w = ceil(bar.size.width) * scale, h = ceil(bar.size.height) * scale;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
-        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-    rep.size = NSMakeSize(w / scale, h / scale);
-    [NSGraphicsContext saveGraphicsState];
-    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    NSRect all = NSMakeRect(0, 0, rep.size.width, rep.size.height);
-    [bar drawInRect:all];
-    [NSColor.whiteColor set]; NSRectFillUsingOperation(all, NSCompositingOperationSourceIn);
-    [NSGraphicsContext restoreGraphicsState];
-    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+// Un jeu d'icônes = une famille (même forme partout) ou une composition de briques par widget.
+NSDictionary *TMIconSetStyle(id current, NSString *set, NSString *widgetId) {
+    if (![TMBarPresets() containsObject:set]) return TMMatchedIconStyle(current, set);
+    NSArray *items = TMBarPresetItems(set, widgetId);
+    if (!items.count) return TMMatchedIconStyle(current, @"stack");  // crédits API : pas de briques
+    NSMutableDictionary *style = [TMMatchedIconStyle(current, nil) mutableCopy];
+    style[@"shape"] = TMBarCustomShape; style[@"items"] = items;
+    return style;
 }
+BOOL TMIconSetIsActive(NSString *set, NSArray<NSString *> *widgetIds, NSDictionary *config) {
+    if (!widgetIds.count) return NO;
+    for (NSString *wid in widgetIds) {
+        NSDictionary *own = [config[wid] isKindOfClass:NSDictionary.class] ? config[wid] : @{}, *wanted = TMIconSetStyle(nil, set, wid);
+        if (![own[@"shape"] isEqual:wanted[@"shape"]]) return NO;
+        if (wanted[@"items"] && ![TMBarItemsNormalized(own[@"items"]) isEqual:wanted[@"items"]]) return NO;
+    }
+    return YES;
+}
+
+// Aperçu d'un jeu, dessiné par le même code que la barre, avec les valeurs d'exemple.
+NSData *TMIconSetPreview(NSString *set, NSString *coreTypes) {
+    NSDictionary *sample = TMBarSampleSnapshot(coreTypes);
+    NSMutableArray *segments = [NSMutableArray array];
+    for (NSString *wid in @[@"cpu", @"memory", @"temperature", @"network"]) {
+        NSDictionary *style = TMIconSetStyle(nil, set, wid);
+        [segments addObject:[TMWidgetBarSegment segmentWithImage:TMWidgetImageStyled(TMWidgetReadoutStyled(wid, sample, style), style[@"shape"], nil) title:nil]];
+    }
+    return TMBarPreviewPNG(TMWidgetBarImage(segments, 14), YES);
+}
+NSData *TMIconFamilyPreview(NSString *family) { return TMIconSetPreview(family, nil); }
 
 static NSSet<NSString *> *TMTextlessShapeIDs(void) {
     static NSSet<NSString *> *ids;
@@ -1305,6 +1344,7 @@ NSString *TMWidgetResolvedShape(NSDictionary *readout, NSString *shape) {
     if ([legacy containsObject:shape]) return shape;
     // Variantes sans texte (voir TMWidgetTextlessShape) : ids internes, jamais proposés aux Réglages.
     if ([TMTextlessShapeIDs() containsObject:shape]) return shape;
+    if ([shape isEqual:TMBarCustomShape]) return [readout[@"items"] count] ? shape : natural;
     if (TMFamilyOf(shape)) return shape;  // les familles assorties savent dessiner chaque widget
     BOOL numeric = [readout[@"numeric"] boolValue], dual = [readout[@"dual"] boolValue];
     BOOL chip = [readout[@"chipLabel"] isKindOfClass:NSString.class] && [readout[@"chipLabel"] length];
@@ -1324,6 +1364,7 @@ BOOL TMWidgetShapeCarriesText(NSDictionary *readout, NSString *shape) {
         carrying = [NSSet setWithArray:@[@"text", @"twoLine", @"battery", @"ringValue", @"dualArc", @"chip", @"chipBar"]];
     });
     NSString *resolved = TMWidgetResolvedShape(readout, shape);
+    if ([resolved isEqual:TMBarCustomShape]) return YES;
     if (TMFamilyOf(resolved)) return ![resolved hasSuffix:@"Icon"];
     return [carrying containsObject:resolved];
 }
@@ -1346,6 +1387,8 @@ static NSMutableDictionary *TMSignatureOf(NSDictionary *readout, NSString *drawn
     signature[@"shape"] = drawn;
     signature[@"font"] = TMBarFontStyle;
     signature[@"color"] = colorName ?: @"";
+    signature[@"palette"] = TMBarPaletteMain() ?: @"";
+    signature[@"alerts"] = @(TMBarAlertColors());
     return signature;
 }
 
@@ -1355,7 +1398,9 @@ NSDictionary *TMWidgetRenderSignature(NSDictionary *readout, NSString *shape, NS
 
 NSImage *TMWidgetImageStyled(NSDictionary *readout, NSString *shape, NSString *colorName) {
     BOOL isTemplate = YES;
-    NSColor *ink = TMResolveWidgetInk(colorName, [readout[@"severity"] integerValue], &isTemplate);
+    // La palette colore les dessins, pas les textes seuls : un chiffre coloré se lit moins bien.
+    BOOL text = [@[@"text", @"twoLine"] containsObject:TMWidgetResolvedShape(readout, shape)];
+    NSColor *ink = TMResolveWidgetInk(colorName, [readout[@"severity"] integerValue], !text, &isTemplate);
     return TMWidgetImageWithInk(readout, shape, isTemplate ? nil : ink);
 }
 
@@ -1367,6 +1412,7 @@ NSImage *TMWidgetImageWithInk(NSDictionary *readout, NSString *shape, NSColor *i
     BOOL hasValue = [readout[@"hasValue"] boolValue];
     shape = TMWidgetResolvedShape(readout, shape);
 
+    if ([shape isEqual:TMBarCustomShape]) return TMBarItemsImage(readout[@"items"]);
     if (TMFamilyOf(shape)) return TMDrawFamily(readout, TMFamilyOf(shape), ![shape hasSuffix:@"Icon"], inkOrNil);
     if ([shape isEqual:@"bars"])
         return TMDrawBars(hasValue ? readout[@"series"] : @[], ink, isTemplate);
@@ -1566,6 +1612,8 @@ static NSDictionary *TMPlan(NSString *display, NSString *imageShape, NSString *t
 NSDictionary *TMWidgetDisplayPlan(NSDictionary *readout, NSString *shape, NSString *display) {
     display = TMWidgetDisplayFromValue(display);
     NSString *resolved = TMWidgetResolvedShape(readout, shape);
+    // Sur mesure : les briques disent tout, « Affichage » n'a plus rien à choisir.
+    if ([resolved isEqual:TMBarCustomShape]) return TMPlan(@"auto", resolved, @"", readout);
     // Familles assorties : la valeur est dans le dessin, jamais en titre à côté.
     if (TMFamilyOf(resolved) && ![display isEqual:@"value"])
         return TMPlan(display, [display isEqual:@"icon"] ? TMWidgetTextlessShape(readout, shape) : resolved, @"", readout);
@@ -1605,7 +1653,7 @@ NSDictionary *TMWidgetRenderSignatureForDisplay(NSDictionary *readout, NSString 
         signature = TMSignatureOf(readout, drawn, shape, colorName);
     } else {
         // Valeur seule : seuls le texte, son gabarit, sa couleur et la sévérité changent les pixels.
-        signature = [@{ @"shape": @"", @"color": colorName ?: @"", @"severity": readout[@"severity"] ?: @0 } mutableCopy];
+        signature = [@{ @"shape": @"", @"color": colorName ?: @"", @"severity": readout[@"severity"] ?: @0, @"palette": TMBarPaletteMain() ?: @"", @"alerts": @(TMBarAlertColors()) } mutableCopy];
     }
     signature[@"display"] = TMWidgetDisplayFromValue(display);
     signature[@"title"] = plan[@"title"];

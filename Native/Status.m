@@ -25,6 +25,7 @@
 #import "StatusFx.h"
 #import "StatusDisplays.h"
 #import "StatusMenuBarWidgets.h"
+#import "StatusBarItems.h"
 #import "StatusIconDesigns.h"
 #import "StatusI18n.h"
 #import "StatusUpdater.h"
@@ -459,7 +460,9 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 @property BOOL toolsViewActive;
 @property (weak) NSButton *statusPopoverButton;
 @property NSRect statusPopoverRect;
-@property NSArray *iconFamilyPreviews;
+@property NSMutableDictionary<NSString *, NSString *> *barPreviewCache;  // description du dessin → PNG en data-URL
+@property NSDictionary *barStudio;    // éditeur de briques ouvert dans la fenêtre : { id, source, shapes }, ou nil
+@property BOOL barToneLight;          // aperçus sur barre claire
 @property BOOL macToolsVisible;
 @property BOOL notificationsAuthorized;
 @property TMAwake *awake;
@@ -491,6 +494,11 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     self.updater = [TMUpdater new];
     self.awake = [TMAwake new];
     TMSetMenuBarFontStyle([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarFont"]);
+    TMSetBarPalette([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarPalette"]);
+    TMSetBarTheme([NSUserDefaults.standardUserDefaults stringForKey:@"theme"]);
+    TMSetBarAlertColors([self menuBarAlertColors]);
+    // La palette « accent » suit la couleur d'accentuation de macOS.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(systemColorsChanged:) name:NSSystemColorsDidChangeNotification object:nil];
     self.ramCleaner = [TMRamCleaner new];
     self.lidMode = [TMLidClient new];
     __weak typeof(self) weakSelf = self;
@@ -911,6 +919,26 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     [self updateMenuBarWidgetsFromMonitor];
 }
 
+// Un widget en segment de barre (image et valeur) : sert à la barre regroupée et aux aperçus des Réglages.
+- (TMWidgetBarSegment *)barSegmentFor:(NSDictionary *)readout style:(NSDictionary *)style scale:(CGFloat)scale {
+    NSString *shape = [style[@"shape"] isKindOfClass:NSString.class] ? style[@"shape"] : nil;
+    NSString *color = [style[@"color"] isKindOfClass:NSString.class] ? style[@"color"] : nil;
+    NSDictionary *plan = TMWidgetDisplayPlan(readout, shape, TMWidgetDisplayFromValue(style[@"display"]));
+    NSString *imageShape = plan[@"imageShape"], *title = plan[@"title"];
+    // L'espacement négatif ne marge pas les images : c'est l'écart entre segments qui le porte.
+    NSImage *image = [imageShape length] ? TMMenuBarImageWithLayout(TMWidgetImageStyled(readout, imageShape, color), scale, 0) : nil;
+    NSAttributedString *text = nil;
+    if ([title length]) {
+        NSColor *chosen = [plan[@"display"] isEqual:@"value"] ? TMWidgetNamedColor(color) : nil;
+        text = TMMenuBarTitle(title, plan[@"titleTemplate"], [self barSeverity:readout], scale, chosen);
+    }
+    return [TMWidgetBarSegment segmentWithImage:image title:text];
+}
+
+- (TMSeverity)barSeverity:(NSDictionary *)readout {
+    return TMBarAlertColors() ? (TMSeverity)[readout[@"severity"] integerValue] : TMSeverityNormal;
+}
+
 // Même rendu que les items séparés (mêmes fonctions pures : lecture, plan d'affichage, forme, titre),
 // mais assemblé en une seule image. Le titre est dessiné avec l'image au lieu d'être posé par le bouton.
 - (void)updateGroupedWidgetBar:(NSDictionary *)snapshot {
@@ -919,22 +947,11 @@ static double TMFanClock(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) /
     NSMutableArray<TMWidgetBarSegment *> *segments = [NSMutableArray array];
     NSMutableArray *signatures = [NSMutableArray array], *labels = [NSMutableArray array];
     for (NSString *wid in self.widgetBarIds) {
-        NSDictionary *readout = TMWidgetReadout(wid, snapshot);
-        NSDictionary *style = [self widgetStyleFor:wid];
+        NSDictionary *style = [self widgetStyleFor:wid], *readout = TMWidgetReadoutStyled(wid, snapshot, style);
         NSString *shape = [style[@"shape"] isKindOfClass:NSString.class] ? style[@"shape"] : nil;
         NSString *color = [style[@"color"] isKindOfClass:NSString.class] ? style[@"color"] : nil;
-        NSString *display = TMWidgetDisplayFromValue(style[@"display"]);
-        [signatures addObject:TMWidgetRenderSignatureForDisplay(readout, shape, color, display, scale, spacing)];
-        NSDictionary *plan = TMWidgetDisplayPlan(readout, shape, display);
-        NSString *imageShape = plan[@"imageShape"], *title = plan[@"title"];
-        // L'espacement négatif ne marge pas les images : c'est l'écart entre segments qui le porte.
-        NSImage *image = [imageShape length] ? TMMenuBarImageWithLayout(TMWidgetImageStyled(readout, imageShape, color), scale, 0) : nil;
-        NSAttributedString *text = nil;
-        if ([title length]) {
-            NSColor *chosen = [plan[@"display"] isEqual:@"value"] ? TMWidgetNamedColor(color) : nil;
-            text = TMMenuBarTitle(title, plan[@"titleTemplate"], (TMSeverity)[readout[@"severity"] integerValue], scale, chosen);
-        }
-        [segments addObject:[TMWidgetBarSegment segmentWithImage:image title:text]];
+        [signatures addObject:TMWidgetRenderSignatureForDisplay(readout, shape, color, TMWidgetDisplayFromValue(style[@"display"]), scale, spacing)];
+        [segments addObject:[self barSegmentFor:readout style:style scale:scale]];
         [labels addObject:TMMenuBarWidgetLabel(wid)];
     }
     NSDictionary *signature = @{ @"ids": self.widgetBarIds, @"segments": signatures, @"gap": @(gap) };
@@ -1129,6 +1146,7 @@ static void TMHidePopoverArrow(NSPopover *popover) {
     payload[@"prefs"] = @{ @"theme": [NSUserDefaults.standardUserDefaults stringForKey:@"theme"] ?: @"blueprint",
                            // widgetId → { élément : couleur } ; absent = couleur du thème.
                            @"elementColors": [self widgetElementColorsPayload],
+                           @"popupColors": [self popupColors],
                            @"panels": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetPanelConfig"] ?: @{},
                            // widgetId → niveau de détail du panneau (0 résumé, 1 détaillé, 2 hyper détaillé).
                            @"detail": [NSUserDefaults.standardUserDefaults dictionaryForKey:@"widgetDetail"] ?: @{},
@@ -1246,6 +1264,16 @@ static void TMHidePopoverArrow(NSPopover *popover) {
     return one;
 }
 
+// Briques d'un widget affiché, s'il est composé sur mesure.
+- (NSArray<NSDictionary *> *)barItemsFor:(NSString *)wid {
+    NSDictionary *style = [self widgetStyleFor:wid];
+    return [style[@"shape"] isEqual:TMBarCustomShape] ? TMBarItemsNormalized(style[@"items"]) : @[];
+}
+- (BOOL)barUsesSource:(NSString *)source {
+    for (NSString *wid in [self enabledWidgets]) if (TMBarItemsUseSource([self barItemsFor:wid], source)) return YES;
+    return NO;
+}
+
 // Les widgets de consommation hebdomadaire ne lisent pas le moniteur système : leurs chiffres
 // viennent des comptes, agrégés par fournisseur comme la jauge. On les injecte dans le snapshot
 // sous forme de familles homonymes, pour que le moteur des widgets les traite comme les autres.
@@ -1257,7 +1285,7 @@ static void TMHidePopoverArrow(NSPopover *popover) {
     [self refreshApiWidgetFamilies];  // même déclencheur : les icônes de crédit API suivent
     NSArray *pairs = @[@[@"claudeWeek", @"claude:weekly"], @[@"codexWeek", @"openai:weekly"]];
     NSMutableArray *wanted = [NSMutableArray array];
-    for (NSArray *pair in pairs) if ([self widgetEnabled:pair[0]]) [wanted addObject:pair];
+    for (NSArray *pair in pairs) if ([self widgetEnabled:pair[0]] || [self barUsesSource:pair[0]]) [wanted addObject:pair];
     if (!wanted.count) { self.quotaWidgetFamilies = @[]; return; }
 
     NSArray *accounts = [self accountPayloadList];
@@ -1291,8 +1319,7 @@ static void TMHidePopoverArrow(NSPopover *popover) {
     if ([self widgetsGrouped]) { [self updateGroupedWidgetBar:snapshot]; return; }
     if (!self.widgetSignatures) self.widgetSignatures = [NSMutableDictionary dictionary];
     [self.widgetItems enumerateKeysAndObjectsUsingBlock:^(NSString *wid, NSStatusItem *item, BOOL *stop) {
-        NSDictionary *readout = TMWidgetReadout(wid, snapshot);
-        NSDictionary *style = [self widgetStyleFor:wid];
+        NSDictionary *style = [self widgetStyleFor:wid], *readout = TMWidgetReadoutStyled(wid, snapshot, style);
         NSString *shape = [style[@"shape"] isKindOfClass:NSString.class] ? style[@"shape"] : nil;
         NSString *color = [style[@"color"] isKindOfClass:NSString.class] ? style[@"color"] : nil;
         CGFloat scale = [self menuBarIconScale], spacing = [self menuBarIconSpacing];
@@ -1310,7 +1337,7 @@ static void TMHidePopoverArrow(NSPopover *popover) {
         if ([title length]) {
             NSColor *chosen = [plan[@"display"] isEqual:@"value"] ? TMWidgetNamedColor(color) : nil;
             NSAttributedString *text = TMMenuBarTitle(title, plan[@"titleTemplate"],
-                                                      (TMSeverity)[readout[@"severity"] integerValue], scale, chosen);
+                                                      [self barSeverity:readout], scale, chosen);
             // Sans image, la marge d'espacement des Réglages se pose autour du texte.
             item.button.attributedTitle = [imageShape length] ? text : TMTitleWithSpacing(text, spacing);
             item.button.imagePosition = [imageShape length] ? NSImageLeading : NSNoImage;
@@ -1431,18 +1458,109 @@ static void TMHidePopoverArrow(NSPopover *popover) {
     [self pushData];
 }
 
-// Aperçus des familles pour les Réglages, dessinés une fois par police.
-- (NSArray *)iconFamiliesPayload {
-    if (!self.iconFamilyPreviews) {
-        NSMutableArray *list = [NSMutableArray array];
-        for (NSString *family in TMIconFamilies()) {
-            NSString *png = [TMIconFamilyPreview(family) base64EncodedStringWithOptions:0];
-            if (png) [list addObject:@{ @"id": family, @"src": [@"data:image/png;base64," stringByAppendingString:png] }];
-        }
-        self.iconFamilyPreviews = list;
-    }
-    return self.iconFamilyPreviews;
+- (BOOL)menuBarAlertColors {
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"menuBarAlertColors"];
+    return ![stored isKindOfClass:NSNumber.class] || [stored boolValue];
 }
+
+- (void)systemColorsChanged:(NSNotification *)notification {
+    if ([TMBarPaletteFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarPalette"]) isEqual:@"accent"]
+        || [[NSUserDefaults.standardUserDefaults stringForKey:@"popupPalette"] isEqual:@"accent"]) [self redrawMenuBarIcons];
+}
+
+// Aperçu en data-URL. `key` décrit le dessin ; police, palette, alertes et teinte de barre s'y ajoutent d'office.
+- (NSString *)barPreview:(NSString *)key light:(BOOL)light draw:(NSImage *(^)(void))draw {
+    if (!self.barPreviewCache || self.barPreviewCache.count > 600) self.barPreviewCache = [NSMutableDictionary dictionary];
+    NSString *full = [NSString stringWithFormat:@"%@|%@|%@|%d|%d", key, TMMenuBarFontStyleFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarFont"]),
+                      [[self barPaletteHexes] componentsJoinedByString:@","], TMBarAlertColors(), light];
+    if (!self.barPreviewCache[full]) {
+        NSString *png = [TMBarPreviewPNG(draw(), !light) base64EncodedStringWithOptions:0];
+        self.barPreviewCache[full] = png ? [@"data:image/png;base64," stringByAppendingString:png] : @"";
+    }
+    return self.barPreviewCache[full];
+}
+- (NSArray *)barPaletteHexes {
+    return TMBarPaletteHexes(TMBarPaletteFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarPalette"])) ?: @[];
+}
+
+// Jeux d'icônes proposés aux Réglages : familles assorties puis compositions de briques.
+- (NSArray *)iconFamiliesPayload {
+    NSMutableArray *list = [NSMutableArray array];
+    NSDictionary *config = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{};
+    NSDictionary *sample = TMBarSampleSnapshot(TMThisMacCoreTypes());
+    for (NSString *set in [TMIconFamilies() arrayByAddingObjectsFromArray:TMBarPresets()]) {
+        NSString *src = [self barPreview:[@"set:" stringByAppendingString:set] light:self.barToneLight draw:^{
+            NSMutableArray *segments = [NSMutableArray array];
+            for (NSString *wid in @[@"cpu", @"memory", @"temperature", @"network"]) {
+                NSDictionary *style = TMIconSetStyle(nil, set, wid);
+                [segments addObject:[self barSegmentFor:TMWidgetReadoutStyled(wid, sample, style) style:style scale:1]];
+            }
+            return TMWidgetBarImage(segments, 14);
+        }];
+        [list addObject:@{ @"id": set, @"src": src, @"on": @(TMIconSetIsActive(set, [self enabledWidgets], config)) }];
+    }
+    return list;
+}
+
+// La barre telle qu'elle est réglée, icône par icône, avec les valeurs d'exemple.
+- (NSArray *)barStripPayload {
+    NSDictionary *sample = TMBarSampleSnapshot(TMThisMacCoreTypes());
+    NSMutableArray *list = [NSMutableArray array];
+    CGFloat scale = [self menuBarIconScale];
+    for (NSString *wid in [self enabledWidgets]) {
+        if (![TMMenuBarWidgetIDs() containsObject:wid]) continue;
+        NSDictionary *style = [self widgetStyleFor:wid];
+        NSString *key = [NSString stringWithFormat:@"bar:%@:%@:%g", wid, style ?: @"", scale];
+        [list addObject:@{ @"id": wid, @"src": [self barPreview:key light:self.barToneLight draw:^{
+            return TMWidgetBarImage(@[[self barSegmentFor:TMWidgetReadoutStyled(wid, sample, style) style:style scale:scale]], 0);
+        }] }];
+    }
+    return list;
+}
+
+// Tout ce que l'éditeur ouvert doit montrer pour un widget : formes, briques posées, briques à ajouter.
+- (NSDictionary *)barStudioPayload {
+    NSString *wid = self.barStudio[@"id"], *source = self.barStudio[@"source"], *types = TMThisMacCoreTypes();
+    if (!wid) return @{};
+    NSDictionary *sample = TMBarSampleSnapshot(types), *plain = TMWidgetReadout(wid, sample);
+    BOOL light = self.barToneLight;
+    NSMutableArray *shapes = [NSMutableArray array], *items = [NSMutableArray array], *kinds = [NSMutableArray array];
+    for (NSString *shape in self.barStudio[@"shapes"]) {
+        if (![TMWidgetResolvedShape(plain, shape) isEqual:shape]) continue;
+        [shapes addObject:@{ @"id": shape, @"src": [self barPreview:[NSString stringWithFormat:@"shape:%@:%@", wid, shape] light:light draw:^{
+            return TMWidgetBarImage(@[[self barSegmentFor:plain style:@{ @"shape": shape } scale:1]], 0);
+        }] }];
+    }
+    NSDictionary *(^described)(NSDictionary *) = ^(NSDictionary *item) {
+        NSMutableDictionary *one = [item mutableCopy];
+        one[@"roles"] = TMBarRoles(item, types);
+        one[@"modes"] = TMBarModes(item[@"src"], item[@"kind"]);
+        one[@"options"] = TMBarOptions(item);
+        NSMutableDictionary *automatic = [NSMutableDictionary dictionary];
+        // Débits sans flèche : la palette ne colore que les flèches, le texte garde l'encre de la barre.
+        BOOL bare = [item[@"kind"] isEqual:@"lines"] && ![item[@"arrows"] boolValue];
+        for (NSString *role in one[@"roles"]) if (!bare && TMBarAutoHex(role)) automatic[role] = TMBarAutoHex(role);
+        one[@"auto"] = automatic;
+        one[@"png"] = [self barPreview:[NSString stringWithFormat:@"item:%@", item] light:light draw:^{ return TMBarItemsImage(TMBarItemsResolve(@[item], sample)); }];
+        return one;
+    };
+    for (NSDictionary *item in TMBarItemsNormalized([self widgetStyleFor:wid][@"items"])) [items addObject:described(item)];
+    for (NSString *kind in TMBarKinds(source)) [kinds addObject:described(TMBarItemsNormalized(@[@{ @"src": source, @"kind": kind }]).firstObject)];
+    return @{ @"id": wid, @"source": source, @"sources": TMBarKinds(wid).count ? TMBarSources() : @[], @"shapes": shapes, @"items": items, @"kinds": kinds, @"max": @(TMBarMaxItems) };
+}
+
+- (NSArray *)barPalettesPayload {
+    NSMutableArray *list = [NSMutableArray array];
+    for (NSString *palette in TMBarPalettes()) [list addObject:@{ @"id": palette, @"colors": TMBarPaletteHexes(palette) ?: @[] }];
+    return list;
+}
+
+// Palette choisie pour les popups : trois couleurs, ou vide pour garder celles du thème.
+- (NSString *)popupPalette {
+    NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:@"popupPalette"];
+    return stored && [TMBarPalettes() containsObject:stored] && ![stored isEqual:@"mono"] ? stored : @"theme";
+}
+- (NSArray *)popupColors { return [[self popupPalette] isEqual:@"theme"] ? @[] : TMBarPaletteHexes([self popupPalette]) ?: @[]; }
 
 - (CGFloat)menuBarIconScale {
     return TMMenuBarIconScaleFromValue([NSUserDefaults.standardUserDefaults objectForKey:@"menuBarIconScale"]);
@@ -1856,7 +1974,8 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         NSString *value = [body[@"value"] isKindOfClass:NSString.class] ? body[@"value"] : @"";
         if ([validThemes containsObject:value]) {
             [NSUserDefaults.standardUserDefaults setObject:value forKey:@"theme"];
-            [self pushData];
+            TMSetBarTheme(value);
+            [self redrawMenuBarIcons];  // la palette « thème » suit
         }
     }
     if ([action isEqualToString:@"setLanguage"]) {
@@ -1946,6 +2065,14 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
         NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : self.currentWidgetId;
         [self applyWidgetPanelHeight:[body[@"height"] doubleValue] forWidget:wid];
     }
+    // Aspect des quotas, commun à la fenêtre et au popup : { key: layout | shape | dial, value }, listes blanches.
+    if ([action isEqualToString:@"setQuotaStyle"] && [body[@"key"] isKindOfClass:NSString.class]
+        && [TMQuotaStyleValues(body[@"key"]) containsObject:body[@"value"] ?: @""]) {
+        NSMutableDictionary *style = [TMQuotaStyleFromValue([NSUserDefaults.standardUserDefaults dictionaryForKey:@"quotaStyle"]) mutableCopy];
+        style[body[@"key"]] = body[@"value"];
+        [NSUserDefaults.standardUserDefaults setObject:style forKey:@"quotaStyle"];
+        [self pushData];
+    }
     if ([action isEqualToString:@"setQuotaDetail"] && [body[@"level"] isKindOfClass:NSNumber.class])
         [self setQuotaDetailLevel:TMQuotaDetailFromValue(body[@"level"])];
     if ([action isEqualToString:@"resizeStatusPanel"]) [self applyStatusPanelHeight:[body[@"height"] doubleValue]];
@@ -1991,17 +2118,61 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
     // quotas et de crédits déjà choisies restent, à la suite ; formes et couleurs ne changent pas.
     // Famille d'icônes : même dessin pour tous les widgets, couleurs neutres. L'icône des quotas garde le sien, et
     // les autres réglages d'un widget (compte API choisi…) sont conservés.
-    if ([action isEqualToString:@"applyIconFamily"] && [TMIconFamilies() containsObject:body[@"family"] ?: @""]) {
+    if ([action isEqualToString:@"applyIconFamily"] && [[TMIconFamilies() arrayByAddingObjectsFromArray:TMBarPresets()] containsObject:body[@"family"] ?: @""]) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSMutableDictionary *config = [([defaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{}) mutableCopy];
-        for (NSString *wid in TMMenuBarWidgetIDs()) config[wid] = TMMatchedIconStyle(config[wid], body[@"family"]);
+        for (NSString *wid in TMMenuBarWidgetIDs()) config[wid] = TMIconSetStyle(config[wid], body[@"family"], wid);
         [defaults setObject:config forKey:@"menuBarWidgetConfig"];
+        [self refreshQuotaWidgetFamilies];
+        [self redrawMenuBarIcons];
+    }
+    // Composition sur mesure : la page envoie la liste entière, relue brique par brique contre le catalogue.
+    if ([action isEqualToString:@"setBarItems"]) {
+        NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : @"";
+        if (TMBarKinds(wid).count && [body[@"items"] isKindOfClass:NSArray.class]) {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            NSMutableDictionary *config = [([defaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{}) mutableCopy];
+            NSMutableDictionary *one = [([config[wid] isKindOfClass:NSDictionary.class] ? config[wid] : @{}) mutableCopy];
+            NSArray *items = TMBarItemsNormalized(body[@"items"]);
+            // Jamais d'icône vide : retirer la dernière brique la remplace par celle de départ.
+            one[@"items"] = items.count ? items : TMBarPresetItems(@"labels", wid);
+            one[@"shape"] = TMBarCustomShape;
+            config[wid] = one;
+            [defaults setObject:config forKey:@"menuBarWidgetConfig"];
+            [self startSystemMonitor];
+            [self refreshQuotaWidgetFamilies];
+            [self redrawMenuBarIcons];
+        }
+    }
+    // Éditeur ouvert (ou refermé) dans la fenêtre : ses aperçus ne voyagent que pendant ce temps.
+    if ([action isEqualToString:@"openBarStudio"]) {
+        NSString *wid = [body[@"id"] isKindOfClass:NSString.class] ? body[@"id"] : @"";
+        NSMutableArray *shapes = [NSMutableArray array];
+        if ([body[@"shapes"] isKindOfClass:NSArray.class]) for (id shape in body[@"shapes"])
+            if ([shape isKindOfClass:NSString.class] && shapes.count < 32) [shapes addObject:shape];
+        NSString *source = [body[@"source"] isKindOfClass:NSString.class] && [TMBarSources() containsObject:body[@"source"]] ? body[@"source"] : TMBarSourceForWidget(wid);
+        self.barStudio = [TMMenuBarWidgetIDs() containsObject:wid] ? @{ @"id": wid, @"source": source, @"shapes": shapes } : nil;
+        [self pushData];
+    }
+    if ([action isEqualToString:@"setBarTone"]) { self.barToneLight = [body[@"light"] isEqual:@YES]; [self pushData]; }
+    if ([action isEqualToString:@"setBarPalette"] && [TMBarPalettes() containsObject:body[@"value"] ?: @""]) {
+        [NSUserDefaults.standardUserDefaults setObject:body[@"value"] forKey:@"menuBarPalette"];
+        TMSetBarPalette(body[@"value"]);
+        [self redrawMenuBarIcons];
+    }
+    if ([action isEqualToString:@"setPopupPalette"] && [TMBarPalettes() containsObject:body[@"value"] ?: @""]) {
+        [NSUserDefaults.standardUserDefaults setObject:body[@"value"] forKey:@"popupPalette"];
+        [self pushWidgetMetrics];
+        [self pushData];
+    }
+    if ([action isEqualToString:@"setBarAlertColors"] && [body[@"on"] isKindOfClass:NSNumber.class]) {
+        [NSUserDefaults.standardUserDefaults setBool:[body[@"on"] boolValue] forKey:@"menuBarAlertColors"];
+        TMSetBarAlertColors([body[@"on"] boolValue]);
         [self redrawMenuBarIcons];
     }
     if ([action isEqualToString:@"setMenuBarFont"] && [TMMenuBarFontStyles() containsObject:body[@"value"] ?: @""]) {
         [NSUserDefaults.standardUserDefaults setObject:body[@"value"] forKey:@"menuBarFont"];
         TMSetMenuBarFontStyle(body[@"value"]);
-        self.iconFamilyPreviews = nil;
         [self redrawMenuBarIcons];
     }
     if ([action isEqualToString:@"applyClassicLayout"]) {
@@ -2045,6 +2216,8 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             NSMutableDictionary *config = [([NSUserDefaults.standardUserDefaults dictionaryForKey:@"menuBarWidgetConfig"] ?: @{}) mutableCopy];
             NSMutableDictionary *one = [([config[wid] isKindOfClass:NSDictionary.class] ? config[wid] : @{}) mutableCopy];
             if ([body[@"shape"] isKindOfClass:NSString.class]) one[@"shape"] = body[@"shape"];
+            // Première composition d'un widget : elle part de la disposition d'iStat Menus, prête à retoucher.
+            if ([one[@"shape"] isEqual:TMBarCustomShape] && !TMBarItemsNormalized(one[@"items"]).count) one[@"items"] = TMBarPresetItems(@"istat", wid);
             // Icône et/ou valeur : liste blanche (auto, both, icon, value) ; toute autre valeur est ignorée.
             if (TMWidgetDisplayIsAllowed(body[@"display"])) one[@"display"] = body[@"display"];
             // Nom de palette, « #RRGGBB » ou « auto » ; toute autre valeur est ignorée.
@@ -2323,7 +2496,17 @@ static CGEventRef TMBrightnessTapCallback(CGEventTapProxy proxy, CGEventType typ
             @"providerMenuMetrics":@{@"openai":[self metricForProvider:@"openai"],@"claude":[self metricForProvider:@"claude"]},
             @"providerIconStyles":@{@"openai":[self iconStyleForProvider:@"openai"],@"claude":[self iconStyleForProvider:@"claude"]},
             @"quotaDetail": @([self quotaDetailLevel]),
-            @"iconFamilies": [self iconFamiliesPayload],
+            @"quotaStyle": TMQuotaStyleFromValue([NSUserDefaults.standardUserDefaults dictionaryForKey:@"quotaStyle"]),
+            // Aperçus dessinés seulement quand la fenêtre peut les montrer.
+            @"iconFamilies": self.window.isVisible ? [self iconFamiliesPayload] : @[],
+            @"barStrip": self.window.isVisible ? [self barStripPayload] : @[],
+            @"barStudio": self.window.isVisible ? [self barStudioPayload] : @{},
+            @"barLight": @(self.barToneLight),
+            @"barPalettes": [self barPalettesPayload],
+            @"barPalette": TMBarPaletteFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarPalette"]),
+            @"barAlertColors": @([self menuBarAlertColors]),
+            @"popupPalette": [self popupPalette],
+            @"popupColors": [self popupColors],
             @"menuBarFont": TMMenuBarFontStyleFromValue([NSUserDefaults.standardUserDefaults stringForKey:@"menuBarFont"]),
             @"menuBarIconColor": [NSUserDefaults.standardUserDefaults stringForKey:@"menuBarIconColor"] ?: @"auto",
             @"systemMenuBarSpacing": TMSystemSpacingPresetFor(TMReadSystemStatusItemPref(@"NSStatusItemSpacing"),
@@ -2744,6 +2927,9 @@ static NSNumber *TMFanInteger(id value) {
     if (self.menuWebReady) {
         NSMutableDictionary *menu = [payload mutableCopy];
         [menu removeObjectForKey:@"metricsLog"];
+        NSMutableDictionary *menuPrefs = [menu[@"prefs"] mutableCopy];
+        [menuPrefs removeObjectsForKeys:@[@"iconFamilies", @"barStrip", @"barStudio", @"barPalettes"]];  // aperçus : fenêtre seulement
+        menu[@"prefs"] = menuPrefs;
         // Volumineux, et lus seulement par le niveau complet.
         if (!(self.statusPopover.isShown && [self quotaDetailLevel] == 3)) [menu removeObjectsForKeys:@[@"history", @"costs"]];
         NSData *menuData = [NSJSONSerialization dataWithJSONObject:menu options:0 error:nil];
@@ -2845,6 +3031,8 @@ static NSNumber *TMFanInteger(id value) {
     BOOL systemWidgetEnabled = NO;
     for (NSString *widgetId in [self enabledWidgets])
         if (!TMWidgetUsesAccounts(widgetId)) { systemWidgetEnabled = YES; break; }
+    // Une icône de quota composée sur mesure peut contenir des mesures du Mac.
+    for (NSString *source in TMBarSources()) if (!TMWidgetUsesAccounts(source) && [self barUsesSource:source]) systemWidgetEnabled = YES;
     BOOL needed = [NSUserDefaults.standardUserDefaults boolForKey:@"monitorInBackground"]
         || (self.monitorViewActive && self.window.isVisible)
         || (self.macToolsVisible && self.statusPopover.isShown)

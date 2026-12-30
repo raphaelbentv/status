@@ -727,19 +727,19 @@ section('dashboard.html — palette élargie, couleur personnalisée, couleurs d
   check(!/<details class="wc-el" open/.test(html), 'couleurs du panneau : replié par défaut');
   check(/<summary>Couleurs du panneau<\/summary>/.test(html), 'couleurs du panneau : titre français');
   const cpuBlock = html.split('<details class="wc-el"')[1];
-  check(count(cpuBlock.split('</details>')[0], /class="wc-el-row"/g) === 6, 'couleurs du panneau CPU : 6 lignes (courbe, super cœurs, performance, efficacité, utilisateur, système)');
+  check(count(cpuBlock.split('</details>')[0], /class="wc-el-row"/g) === 7, 'couleurs du panneau CPU : 7 lignes (en-têtes, courbe, super cœurs, performance, efficacité, utilisateur, système)');
   for (const label of ['Courbe', 'Cœurs de performance', 'Cœurs d’efficacité', 'Utilisateur', 'Système']) check(cpuBlock.includes(`>${label}</span>`), `couleurs du panneau CPU : libellé « ${label} »`);
-  const perfRow = cpuBlock.split('wc-el-row')[3];
+  const perfRow = cpuBlock.split('wc-el-row')[4];
   check(/class="wc-swatch on" title="Orange" style="background:#FF9933" onclick="send\(\.\.\.colorMessage\(\{id:'cpu',el:'perf'\},'orange'\)\)"/.test(perfRow), 'ligne performance : orange actif, envoie setWidgetElementColor');
   check(/class="wc-auto " title="Couleur du thème"/.test(perfRow) && />Auto<\/button>/.test(perfRow), 'ligne performance : bouton « Auto » inactif quand une couleur est choisie');
-  const effRow = cpuBlock.split('wc-el-row')[4];
+  const effRow = cpuBlock.split('wc-el-row')[5];
   check(/wc-swatch custom on" title="Personnalisée…" style="background:#00AABB"><input type="color" value="#00AABB" data-id="cpu" data-el="eff"/.test(effRow), 'ligne efficacité : couleur personnalisée active (hexadécimal en majuscules)');
   const curveRow = cpuBlock.split('wc-el-row')[1];
   check(/class="wc-auto on"/.test(curveRow) && count(curveRow, /wc-swatch on/g) === 0, 'ligne courbe : Auto actif, aucune pastille active par défaut');
   check(count(curveRow, /class="wc-swatch /g) === names.length - 1 + 1, 'ligne : toutes les couleurs nommées + la personnalisée (sans la pastille « auto »)');
   check(!/class="wc-swatch[^"]*" title="[^"]*" style="background:var\(--muted\)"/.test(curveRow), 'ligne d’élément : pas de pastille « auto » (le bouton texte la remplace)');
   const memBlock = html.split('<details class="wc-el"')[2].split('</details>')[0];
-  check(count(memBlock, /class="wc-el-row"/g) === 5 && memBlock.includes('>Applications</span>') && memBlock.includes('>Système (résidente)</span>'), 'couleurs du panneau mémoire : 5 lignes');
+  check(count(memBlock, /class="wc-el-row"/g) === 6 && memBlock.includes('>Applications</span>') && memBlock.includes('>Système (résidente)</span>'), 'couleurs du panneau mémoire : 6 lignes');
   // État déplié conservé d’un rendu à l’autre.
   dashboard('toggleElementColors("cpu",true)');
   check(/<details class="wc-el" open ontoggle="toggleElementColors\('cpu'/.test(row({})), 'couleurs du panneau : l’état déplié survit au re-rendu');
@@ -902,7 +902,7 @@ section('reset manuel — chaque jauge principale et état vérifié');
   const primary={...weekly,primaryLimit:true};
   check(dashboard('manualResetLine')(primary,openai).includes('2 disponibles'),'nombre OpenAI confirmé');
   checkEqual(dashboard('manualResetLine')({...primary,primaryLimit:false},openai),'','limite OpenAI secondaire exclue');
-  const withExpiry=dashboard('manualResetLine')(primary,{...openai,manualReset:{status:'available',count:2,observedAt:now,credits:[{expiresAt:now+86400*0.5},{title:'Offert',resetType:'codexRateLimits'}]}});
+  const withExpiry=dashboard('manualResetLine')(primary,{...openai,manualReset:{status:'available',count:2,observedAt:now,credits:[{expiresAt:new Date().setHours(36,0,0,0)/1000},{title:'Offert',resetType:'codexRateLimits'}]}});
   check(withExpiry.includes('expire le')&&withExpiry.includes('demain')&&withExpiry.includes('class="soon"'),'expiration proche datée et signalée');
   check(withExpiry.includes('Offert · sans expiration'),'crédit sans expiration jamais daté');
   const claudeReset=dashboard('manualResetLine')(weekly,{...claude,manualReset:{status:'available',scope:'weekly',count:1,observedAt:now,credits:[{title:'Réinitialisation complète',expiresAt:now+18*86400}]}});
@@ -1324,13 +1324,13 @@ section('Réglages regroupés, connexions compactes et données conditionnelles'
 {
   const fable={...claudeAccount('a','Perso',[]),windows:[{windowId:'seven_day_scoped_fable',label:'Fable',usedPercent:10,resetsAt:9999999999}]};
   const data={prefs:{notificationsAuthorized:false},accounts:[fable,claudeAccount('b','Pro',[])]};
-  const page=(id,extra={})=>{const d={...data,...extra,prefs:{...data.prefs,...extra.prefs,iconFamilies:[{id:'glyph',src:'data:image/png;base64,AAAA'}],updates:{available:true,version:'1'}}};dashboard(`appData=${JSON.stringify(d)}`);const html=dashboard(`${id==='overview'?'overview':id==='displays'?'displaysView':id==='tools'?'toolsView':id==='monitor'?'(d=>monitorView())':`(d=>settingsView(d,'${id}'))`}(appData)`);dashboard('appData=null');return html;};
+  const page=(id,extra={})=>{const d={...data,...extra,prefs:{...data.prefs,...extra.prefs,iconFamilies:[{id:'glyph',src:'data:image/png;base64,AAAA'}],barPalettes:[{id:'mono',colors:[]},{id:'theme',colors:['#112233','#445566','#778899']}],updates:{available:true,version:'1'}}};dashboard(`appData=${JSON.stringify(d)}`);const html=dashboard(`${id==='overview'?'overview':id==='displays'?'displaysView':id==='tools'?'toolsView':id==='monitor'?'(d=>monitorView())':`(d=>settingsView(d,'${id}'))`}(appData)`);dashboard('appData=null');return html;};
   check(!page('menubar').includes('Claude Fable'),'jauge Fable retirée');
   check(!dashboard('accountBlock')(fable,[]).includes('Fable'),'aucun compteur Fable');
   // Chaque commande vit sur une seule page, celle de ce qu'elle règle.
-  const HOME={setTheme:'general',setLanguage:'general',toggleLaunchAtLogin:'general',checkForUpdates:'general',toggleAutoUpdates:'general',
+  const HOME={setTheme:'general',setLanguage:'general',setQuotaStyle:'general',toggleLaunchAtLogin:'general',checkForUpdates:'general',toggleAutoUpdates:'general',
     addAccount:'accounts',addApiAccount:'accounts',setQuotaRefreshInterval:'accounts',setApiRefreshInterval:'accounts',
-    setMenuBarWidget:'menubar',setMenuBarIconLayout:'menubar',setSystemMenuBarSpacing:'menubar',setWidgetPopupMode:'menubar',setProviderMenuIconStyle:'menubar',applyIconFamily:'menubar',setMenuBarFont:'menubar',setQuotaDetail:'menubar',toggleHoverPopover:'menubar',toggleGlobalShortcut:'menubar',
+    setMenuBarWidget:'menubar',setMenuBarIconLayout:'menubar',setSystemMenuBarSpacing:'menubar',setWidgetPopupMode:'menubar',setProviderMenuIconStyle:'menubar',applyIconFamily:'menubar',setBarPalette:'menubar',setPopupPalette:'menubar',setBarAlertColors:'menubar',setBarTone:'menubar',setMenuBarFont:'menubar',setQuotaDetail:'menubar',toggleHoverPopover:'menubar',toggleGlobalShortcut:'menubar',
     setAlert:'alerts',toggleBrightnessKeys:'displays',toggleExtraDimming:'displays',toggleMonitorInBackground:'monitor',setMetricsInterval:'monitor',
     toggleAwake:'tools',setLidAuto:'tools',cleanRam:'tools',toggleKeyboardLock:'tools',exportHistoryCSV:'overview'};
   const now=Date.now()/1000,key=dashboard(`historyKey(${JSON.stringify({provider:'claude',accountId:'x'})},{windowId:'seven_day'})`);
@@ -1696,15 +1696,76 @@ section('popups — historique, accessoires, disques, actions');
   check(/class="pace"/.test(paced) && /rythme régulier/.test(paced), 'quota : trait et explication sur le cadran');
   // Familles d'icônes et police
   const png = 'data:image/png;base64,AAAA', famPrefs = { menuBarWidgets: ['cpu', 'memory'], menuBarWidgetConfig: { cpu: { shape: 'tube' }, memory: { shape: 'tube' } }, menuBarFont: 'condensed',
-    iconFamilies: ['glyph', 'stack', 'tube', 'capsule', 'column'].map(id => ({ id, src: png })).concat({ id: 'x', src: '"><img onerror=1>' }) };
+    iconFamilies: ['glyph', 'stack', 'tube', 'capsule', 'column'].map(id => ({ id, src: png, on: id === 'tube' })).concat({ id: 'x', src: '"><img onerror=1>' }) };
   const fam = dashboard('iconFamilyRow')(famPrefs);
   checkEqual((fam.match(/class="family[ "]/g) || []).length, 5, 'familles : cinq cartes, un aperçu illisible est ignoré');
   check(/class="family on" aria-pressed="true" onclick="send\('applyIconFamily',\{family:'tube'\}\)"/.test(fam) && !fam.includes('onerror'), 'familles : celle de tous les widgets est active');
-  check(!/class="family on"/.test(dashboard('iconFamilyRow')({ ...famPrefs, menuBarWidgetConfig: { cpu: { shape: 'tube' } } })), 'familles : aucune active si les widgets diffèrent');
   check(/seg on" aria-pressed="true" onclick="send\('setMenuBarFont',\{value:'condensed'\}\)/.test(fam), 'police : choix reflété');
   check(dashboard('Object.values(WIDGET_SHAPES).every(s=>["glyph","stack","tube","capsule","column"].every(f=>s.includes(f)))'), 'familles proposées pour chaque widget');
   { const native = readFileSync(join(root, 'Native', 'StatusMenuBarWidgets.m'), 'utf8');
     check(native.includes('TMIconFamilies(void) { return @[@"glyph", @"stack", @"tube", @"capsule", @"column"]; }') && native.includes(`TMMenuBarFontStyles(void) { return @[${dashboard('BAR_FONTS').map(f => `@"${f}"`).join(', ')}]; }`), 'familles et polices : mêmes listes côté natif'); }
+  // Icônes sur mesure : briques
+  { const native = readFileSync(join(root, 'Native', 'StatusBarItems.m'), 'utf8'), fr = JSON.parse(readFileSync(join(root, 'Resources', 'i18n', 'fr.json'), 'utf8'));
+    const list = name => [...new RegExp(`${name}\\(void\\) \\{\\s*return @\\[([^\\]]*)\\]`).exec(native)[1].matchAll(/@"(\w+)"/g)].map(m => m[1]);
+    const catalogue = native.slice(native.indexOf('#pragma mark - Catalogue'), native.indexOf('#pragma mark - Palettes'));
+    const has = (prefix, ids) => ids.filter(id => !fr[prefix + id]);
+    checkEqual([has('brick.src.', list('TMBarSources')), has('palette.', list('TMBarPalettes')), has('family.', list('TMBarPresets'))], [[], [], []], 'briques : sources, palettes et compositions ont toutes un nom');
+    check(dashboard('BRICK_WIDGETS').every(id => list('TMBarSources').includes(id)), 'briques : widgets composables connus du natif');
+    checkEqual(dashboard('BRICK_FIELDS').filter(f => !catalogue.includes(`@"${f}"`)), [], 'briques : champs relus par le natif');
+    const item = { src: 'cpu', kind: 'history', mode: 'clusters', style: 'fill', width: 40, border: 'auto', colors: { eff: 'yellow' }, roles: ['super', 'eff'], modes: ['total', 'userSystem', 'clusters'], options: ['width', 'style', 'border'], png };
+    const text = { src: 'network', kind: 'lines', font: 'auto', arrows: true, units: false, decimals: 'auto', roles: ['up', 'down'], modes: [], options: ['font', 'arrows', 'units', 'decimals'], png: '"><img onerror=1>' };
+    const prefs = { menuBarWidgets: ['cpu'], menuBarWidgetConfig: { cpu: { shape: 'custom' } }, barStrip: [{ id: 'cpu', src: png }], barStudio: { id: 'cpu', source: 'cpu', sources: ['cpu', 'gpu'], max: 8, shapes: [{ id: 'bars', src: png }], items: [item, text], kinds: [{ src: 'cpu', kind: 'ring', png }, { src: 'cpu', kind: 'space', width: 8 }] } };
+    dashboard(`appData=${JSON.stringify({ prefs, accounts: [] })};openWidget='cpu'`);
+    const html = dashboard('widgetConfigRows(appData.prefs)');
+    check(/class="shape-card on" aria-pressed="true" onclick="send\('setMenuBarWidgetStyle',\{id:'cpu',shape:'custom'\}\)/.test(html), 'briques : « sur mesure » actif parmi les vignettes');
+    checkEqual((html.match(/class="brick (on)?"/g) || []).length, 2, 'briques : une case par brique');
+    check(!html.includes('onerror'), 'briques : image piégée ignorée');
+    check(!/wc\.display|Icône \+ valeur/.test(html), 'briques : « Affichage » sans objet, masqué');
+    for (const s of ["editBrick('cpu',0,{mode:'total'})", "editBrick('cpu',0,{style:'line'})", 'type="range"', "toggleRole('eff')", "toggleRole('border')", "addBrick('cpu','cpu','ring')", "removeBrick('cpu',0)", 'pickBrickSource']) check(html.includes(s), `briques : ${s}`);
+    check(!html.includes("role:'eff'"), 'briques : nuancier replié au départ');
+    dashboard("openRole='eff'");
+    check(dashboard('widgetConfigRows(appData.prefs)').includes("colorMessage({id:'cpu',brick:'0',role:'eff'},'yellow')"), 'briques : nuancier de la série ouverte');
+    dashboard('openRole=null');
+    const msg = (d, v) => dashboard(`brickColorMessage(${JSON.stringify(d)},${JSON.stringify(v)})`);
+    checkEqual(msg({ id: 'cpu', brick: 0, role: 'super' }, 'cyan')[1].items[0].colors, { eff: 'yellow', super: 'cyan' }, 'briques : couleur ajoutée à sa série');
+    checkEqual(msg({ id: 'cpu', brick: 0, role: 'eff' }, 'auto')[1].items[0].colors, {}, 'briques : « auto » efface la couleur');
+    checkEqual(msg({ id: 'cpu', brick: 0, role: 'border' }, '#AABBCC')[1].items[0].border, '#AABBCC', 'briques : couleur de bordure');
+    checkEqual([msg({ id: 'cpu', brick: 9, role: 'eff' }, 'cyan'), msg({ id: 'cpu', brick: 0, role: 'zzz' }, 'cyan'), msg({ id: 'gpu', brick: 0, role: 'eff' }, 'cyan')], [null, null, null], 'briques : cible inconnue refusée');
+    check(!('png' in msg({ id: 'cpu', brick: 0, role: 'eff' }, 'cyan')[1].items[0]), 'briques : seuls les réglages repartent au natif');
+    dashboard('appData.prefs.barLight=true');
+    checkEqual((({ colors, light }) => [colors, light])(msg({ id: 'cpu', brick: 0, role: 'eff' }, 'cyan')[1].items[0]), [{ eff: 'yellow' }, { eff: 'cyan' }], 'briques : barre claire, jeu de couleurs à part');
+    dashboard('openBrick=1');
+    const second = dashboard('widgetConfigRows(appData.prefs)');
+    check(second.includes("editBrick('cpu',1,{units:true})") && second.includes("editBrick('cpu',1,{arrows:false})") && second.includes("{decimals:'1'}"), 'briques : débits, unités, repères et décimales');
+    dashboard('openBrick=0;openWidget=null;appData=null');
+    const pal = dashboard('paletteCards')({ barPalettes: [{ id: 'mono', colors: [] }, { id: 'istat', colors: ['#3B7CF7', '#E45F9D', '#F9C945'] }] }, 'istat', 'setBarPalette');
+    check(/class="palette on" aria-pressed="true" onclick="send\('setBarPalette',\{value:'istat'\}\)/.test(pal) && pal.includes('background:#E45F9D'), 'palettes : choix et couleurs');
+    // La palette « thème » reprend les couleurs des popups de chaque thème.
+    const css = readFileSync(join(root, 'Resources', 'popup-themes.css'), 'utf8') + readFileSync(join(root, 'Resources', 'popup.css'), 'utf8').replace(/:root\s*\{/, 'html[data-theme="modern"]{');
+    for (const [, id, body] of native.slice(native.indexOf('TMThemeTable(void)')).split('\n}\n')[0].matchAll(/@"(\w+)": @\[([^\]]*)\]/g)) {
+      const block = [...css.matchAll(new RegExp(`html\\[data-theme="${id}"\\][^{}]*\\{([^}]*--blue:[^}]*)\\}`, 'g'))][0]?.[1] || '';
+      const want = ['blue', 'pink', 'yellow'].map(k => (new RegExp(`--${k}:(#[0-9a-fA-F]+)`).exec(block)?.[1] || '').toUpperCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3'));
+      checkEqual([...body.matchAll(/#[0-9A-F]{6}/g)].map(m => m[0]), want, `palette « thème » : ${id}`);
+    } }
+  // Aspect des quotas : disposition, jauge, cadran
+  { const native = readFileSync(join(root, 'Native', 'StatusMenuBarWidgets.m'), 'utf8'), block = native.slice(native.indexOf('*TMQuotaStyleValues(NSString'));
+    const list = key => [...new RegExp(`@"${key}": @\\[([^\\]]*)\\]`).exec(block)[1].matchAll(/@"(\w+)"/g)].map(m => m[1]);
+    checkEqual([list('layout'), list('shape'), list('dial')], [dashboard('StatusQuotaView.LAYOUTS'), dashboard('StatusQuotaView.SHAPES'), dashboard('StatusQuotaView.DIALS')], 'aspect des quotas : mêmes listes côté natif');
+    const css = readFileSync(join(root, 'Resources', 'quota-view.css'), 'utf8');
+    checkEqual(dashboard('StatusQuotaView.SHAPES').filter(s => !['theme', 'tube'].includes(s) && !css.includes(`.bar.g-${s}`)), [], 'aspect des quotas : chaque forme est dessinée');
+    const quotas = [{ accountId: 'A', provider: 'claude', claudeSource: 'web', connected: true, liveSource: true, label: 'A', windows: [{ windowId: 'seven_day', durationMinutes: 10080, usedPercent: 30, resetsAt: now + 302400 }] },
+      { accountId: 'B', provider: 'openai', connected: true, liveSource: true, label: 'B<', windows: [{ windowId: 'seven_day', durationMinutes: 10080, usedPercent: 90, resetsAt: now + 90000 }] }];
+    const look = (style, page = menubar) => { page('StatusQuotaView.setStyle')(style); const html = page === menubar ? menubar('accountsView')(quotas) : dashboard('quotaTop')(quotas); page('StatusQuotaView.setStyle')(null); return html; };
+    check(/class="tube" style="left/.test(look(null)) && /class="days"/.test(look({ layout: 'zzz', shape: 'zzz', dial: 'zzz' })), 'aspect des quotas : calendrier du thème par défaut, valeur inconnue ignorée');
+    for (const page of [menubar, dashboard]) {
+      const bars = look({ layout: 'bars', shape: 'knob' }, page), rings = look({ layout: 'rings' }, page);
+      check((bars.match(/class="bar g-knob from-left"/g) || []).length === 2 && !/class="days"/.test(bars) && /<i style="width:70%">/.test(bars), 'barres pleines : ce qui reste, une par compte');
+      check((rings.match(/class="lane cell/g) || []).length === 2 && !/class="(tube|bar)/.test(rings), 'anneaux : un par compte');
+      for (const html of [bars, rings]) check((html.match(/chooseAccount\(/g) || []).length === 2 && !html.includes('B<<') && (html.match(/role="meter"/g) || []).length >= 2, 'autres dispositions : choix du compte et mesure accessible');
+    }
+    for (const dial of dashboard('StatusQuotaView.DIALS')) { const html = look({ dial }); check(html.includes(`d-${dial}`) && /10<small>%<\/small>|70<small>%<\/small>/.test(html) && !/NaN|undefined/.test(html), `cadran ${dial} : chiffre présent, tracé valide`); }
+    const cards = dashboard('quotaStyleSettings')({ quotaStyle: { layout: 'bars', shape: 'neon', dial: 'half' } });
+    checkEqual([...cards.matchAll(/class="qs on" aria-pressed="true" onclick="send\('setQuotaStyle',\{key:'(\w+)',value:'(\w+)'\}/g)].map(m => m[1] + ':' + m[2]), ['layout:bars', 'shape:neon', 'dial:half'], 'aspect des quotas : choix reflété'); }
   // Popup des quotas : quatre niveaux
   const qd = dashboard('quotaDetailRow');
   checkEqual([qd({ quotaDetail: 0 }), qd({}), qd({ quotaDetail: 9 })].map(h => /aria-pressed="true" onclick="send\('setQuotaDetail',\{level:(\d)\}/.exec(h)[1]), ['0', '2', '2'], 'niveau du popup : reflété, standard par défaut');

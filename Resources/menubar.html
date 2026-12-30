@@ -95,7 +95,7 @@ const send=(action,extra={})=>window.webkit?.messageHandlers?.native?.postMessag
 const I=StatusI18n;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {isSession,isWeekly,isCodexSpark,isScopedWeekly,mainWeekly,isFable,used,isConnected,isLive,exhaustAt}=StatusQuota;
-const {PROVIDERS,INK,fin,ring,quotaSev,quotaColor,idealLeft,quotaRing,exhaustLine,reset,resetShort,ageLabel,summaries,accountSummary,hero,lane,dayScale,windowsFor,billingParts,manualResetLine,fableResetBlock,weeklyChart,costTable}=StatusQuotaView;
+const {PROVIDERS,INK,fin,ring,quotaSev,quotaColor,idealLeft,quotaRing,exhaustLine,reset,resetShort,ageLabel,summaries,accountSummary,hero,lanes,setStyle,windowsFor,billingParts,manualResetLine,fableResetBlock,weeklyChart,costTable}=StatusQuotaView;
 Object.assign(INK,{openai:'var(--blue)',claude:'var(--orange)'});
 function selectPopupAccount(provider,accountId){
   if(!accountId)return send('setMenuBarMetric',{value:aggregateMetric(provider,'weekly')});
@@ -177,7 +177,7 @@ function accountsView(accounts,metrics=()=>null,level=2){
     .map(id=>`<div class="line"><span class="state">${PROVIDERS[id]}</span><button class="p-b${x?'':' go'}" onclick="send('addAccount',{provider:'${id}'})">${t('menu.addAccount')}</button></div>`).join('');
   if(!x)return card(missing);
   if(level===0)return card(rows.map(miniLine).join('')+missing);
-  return card(hero(rows,x)+rows.map(r=>lane(r,r===x&&rows.length>1)).join('')+(rows.some(r=>r.weekly)?dayScale():'')+missing)+(level>=2?accountDetail(rows,x,metrics):'');
+  return card(hero(rows,x)+lanes(rows,x)+missing)+(level>=2?accountDetail(rows,x,metrics):'');
 }
 // Comptes API : une ligne par compte. Le reste est estimé (solde saisi − coûts relevés) ou celui
 // d'un budget mensuel ; sans l'un ni l'autre, la dépense du mois. Rien si aucun compte API.
@@ -374,8 +374,19 @@ document.addEventListener('focusout',e=>{if(lastData&&/^(SELECT|INPUT)$/.test(e.
 // Un clic dans un popover ouvert au survol l'épingle : sans cela, le menu natif du sélecteur de
 // compte, qui déborde du popover, faisait croire à une sortie de la souris et tout se refermait.
 document.addEventListener('pointerdown',()=>send('pinPopover'),true);
+// Palette choisie pour les popups : elle remplace l'accent et les couleurs de série du thème.
+function applyPopupColors(list){
+  const root=document.documentElement,own=Array.isArray(list)&&list.length===3&&list.every(v=>/^#[0-9a-fA-F]{6}$/.test(v))?list:null;
+  if(!root.style?.setProperty)return;
+  const lum=own?[1,3,5].reduce((a,i,k)=>a+parseInt(own[0].slice(i,i+2),16)*[.299,.587,.114][k],0):0;
+  const vars={'--accent':own?.[0],'--blue':own?.[0],'--pink':own?.[1],'--yellow':own?.[2],'--on-accent':own?(lum>150?'black':'white'):null};
+  for(const [k,v] of Object.entries(vars))if(v)root.style.setProperty(k,v);else root.style.removeProperty(k);
+  if(own)root.dataset.palette='own';else delete root.dataset.palette;
+}
 function renderMenu(data){
   document.documentElement.dataset.theme=data.prefs?.theme||'modern';
+  applyPopupColors(data.prefs?.popupColors);
+  setStyle(data.prefs?.quotaStyle);
   const accounts=data.accounts||[],tl=data.tools,level=levelOf(data);
   document.documentElement.dataset.level=level;
   const metricOf=id=>data.prefs?.providerMenuMetrics?.[id]||data.prefs?.menuBarMetric||'claude:weekly';

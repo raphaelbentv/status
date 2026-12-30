@@ -120,6 +120,8 @@ const WIDGET_SHAPES={
   codexWeek:['pie','ring','bars','graph','bar','text','ringValue','segments','dial','glyph','stack','tube','capsule','column'],
   // Crédit API : une part restante, sans historique à tracer (pas de chiffre seul : le texte est en dollars).
   anthropicApi:['ring','pie','bar','text','segments','dial','glyph','stack','tube','capsule','column'],openaiApi:['ring','pie','bar','text','segments','dial','glyph','stack','tube','capsule','column']};
+// Widgets composables en briques (sources du même nom côté natif, TMBarSources).
+const BRICK_WIDGETS=['cpu','gpu','memory','disk','network','temperature','battery','claudeWeek','codexWeek'];
 // Formes de la jauge des consommations (ids alignés sur updateStatusMenu côté natif). Les quatre
 // dernières viennent du moteur des widgets : une forme ajoutée là profite aux deux.
 const ICON_DESIGNS=['doubleRing','capsules','doubleArc','boldRing','reservoir','segments','hairline','thinRing','tube','grid','squircle','orbit','column','numeral'];
@@ -136,17 +138,18 @@ const WIDGET_COLORS=[['auto','var(--muted)'],['blue','#4C90FF'],['sky','#66C2FF'
   ['slate','#6B7A90'],['white','#F2F4F8']];
 // Éléments colorables du panneau d'info de chaque widget (alignés sur TMWidgetElementKeys et ELEMENTS de widget.html).
 const PANEL_ELEMENTS={
-  cpu:['curve','super','perf','eff','user','system'],memory:['curve','app','wired','compressed','cache'],gpu:['curve','renderer','tiler'],
-  network:['down','up'],temperature:['curve'],battery:['curve'],disk:['read','write','volumes']};
+  cpu:['head','curve','super','perf','eff','user','system'],memory:['head','curve','app','wired','compressed','cache'],gpu:['head','curve','renderer','tiler'],
+  network:['head','down','up'],temperature:['head','curve'],battery:['head','curve'],disk:['head','read','write','volumes']};
 // Couleur libre : « #RRGGBB » strict, rien d'autre (le natif revalide).
 const HEX_COLOR=/^#[0-9a-fA-F]{6}$/;
 const isHexColor=v=>typeof v==='string'&&HEX_COLOR.test(v);
 const namedColor=name=>WIDGET_COLORS.find(([c])=>c===name&&c!=='auto');
 // Valeur affichable d'une préférence de couleur : « auto », un nom de palette, ou un hexadécimal en majuscules.
-const colorValue=v=>v==null||v==='auto'?'auto':isHexColor(v)?v.toUpperCase():namedColor(v)?v:'auto';
+const colorValue=v=>v==='none'?'none':v==null||v==='auto'?'auto':isHexColor(v)?v.toUpperCase():namedColor(v)?v:'auto';
 // Message natif d'un choix de couleur : élément de panneau (d.el) ou icône de la barre des menus. Null si la valeur n'est pas valide.
 function colorMessage(d,value){
   if(!d||!(isHexColor(value)||namedColor(value)||value==='auto'))return null;
+  if(d.role)return brickColorMessage(d,value);
   if(d.el){
     if(!(PANEL_ELEMENTS[d.id]||[]).includes(d.el))return null;
     return ['setWidgetElementColor',{id:d.id,element:d.el,color:value}];
@@ -157,8 +160,8 @@ function colorMessage(d,value){
 // Rangée de pastilles : auto (disque neutre, ou bouton texte « Auto » pour les éléments), les 24 couleurs, puis la
 // pastille personnalisée. `d` = {id[,el]} ; le clic envoie la couleur au natif, jamais la page ne la stocke.
 function colorSwatches(current,d,{textAuto=false}={}){
-  const cur=colorValue(current),isCustom=isHexColor(cur),attrs=`data-id="${d.id}"${d.el?` data-el="${d.el}"`:''}`;
-  const pick=c=>`send(...colorMessage({id:'${d.id}'${d.el?`,el:'${d.el}'`:''}},'${c}'))`;
+  const cur=colorValue(current),isCustom=isHexColor(cur),extra=['el','brick','role'].filter(k=>d[k]!=null),attrs=`data-id="${d.id}"${extra.map(k=>` data-${k}="${d[k]}"`).join('')}`;
+  const pick=c=>`send(...colorMessage({id:'${d.id}'${extra.map(k=>`,${k}:'${d[k]}'`).join('')}},'${c}'))`;
   const auto=textAuto
     ?`<button class="wc-auto ${cur==='auto'?'on':''}" title="${t('col.autoHint')}" onclick="${pick('auto')}">${t('col.auto')}</button>`
     :'';
@@ -172,14 +175,14 @@ function colorSwatches(current,d,{textAuto=false}={}){
 // pastille serait remplacée sous le sélecteur et ses événements suivants se perdraient.
 let colorBusyUntil=0,colorTimer=null;
 function pickCustomColor(input,commit){
-  const message=colorMessage({id:input.dataset?.id,el:input.dataset?.el},input.value);
+  const message=colorMessage({id:input.dataset?.id,el:input.dataset?.el,brick:input.dataset?.brick,role:input.dataset?.role},input.value);
   if(!message||!isHexColor(input.value))return;
   if(input.parentNode?.style)input.parentNode.style.background=input.value;
   colorBusyUntil=Date.now()+15000;
   clearTimeout(colorTimer);
   colorTimer=setTimeout(()=>send(...message),commit?0:350);
 }
-const colorPickerBusy=()=>Date.now()<colorBusyUntil&&document.activeElement?.type==='color';
+const colorPickerBusy=()=>Date.now()<colorBusyUntil&&/^(color|range)$/.test(document.activeElement?.type||'');
 // Sections activables du panneau d'info de chaque widget (clés alignées sur `on(section)` de
 // widget.html). Absent d'un réglage = affiché (défaut). Le titre, la grande valeur et la courbe
 // principale restent toujours présents — seules ces sections optionnelles se règlent.
@@ -225,8 +228,74 @@ function elementColorRows(id,stored){
   const rows=keys.map(el=>`<div class="wc-el-row"><span class="wc-el-label">${t('col.'+id+'.'+el)}</span><span class="wc-colors">${colorSwatches(own[el],{id,el},{textAuto:true})}</span></div>`).join('');
   return `<details class="wc-el" ${elementColorsOpen.has(id)?'open':''} ontoggle="toggleElementColors('${id}',this.open)"><summary>${t('col.title')}</summary>${rows}</details>`;
 }
-let openWidget=null;
-function toggleWidgetOptions(id){openWidget=openWidget===id?null:id;render();}
+let openWidget=null,openBrick=0,brickSource=null,openRole=null;
+// L'éditeur ouvert demande ses aperçus au natif, qui les dessine avec le code de la barre.
+function syncStudio(){send('openBarStudio',{id:openWidget||'',source:brickSource||'',shapes:openWidget?WIDGET_SHAPES[openWidget]||[]:[]})}
+function toggleWidgetOptions(id){openWidget=openWidget===id?null:id;openBrick=0;brickSource=null;openRole=null;syncStudio();render();}
+function editWidget(id){if(openWidget!==id)toggleWidgetOptions(id);document.querySelector?.('#wc-'+id)?.scrollIntoView?.({block:'center',behavior:'smooth'})}
+function pickBrick(i){openBrick=i;openRole=null;render()}
+function toggleRole(role){openRole=openRole===role?null:role;render()}
+function pickBrickSource(source){brickSource=source;syncStudio()}
+const PNG_SRC=/^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const shot=(src,alt='')=>PNG_SRC.test(src||'')?`<img src="${src}" alt="${alt}">`:'';
+// ── Briques (icônes sur mesure) ──
+const studioOf=id=>{const s=appData?.prefs?.barStudio;return s&&s.id===id?s:null};
+const BRICK_FIELDS=['src','kind','mode','colors','light','border','width','style','font','arrows','units','decimals'];
+const brickData=b=>Object.fromEntries(BRICK_FIELDS.filter(k=>b[k]!==undefined).map(k=>[k,b[k]]));
+const bricksOf=id=>(studioOf(id)?.items||[]).map(brickData);
+function sendBricks(id,items){send('setBarItems',{id,items})}
+function editBrick(id,i,patch){sendBricks(id,bricksOf(id).map((b,k)=>k===i?{...b,...patch}:b))}
+function addBrick(id,src,kind){const items=bricksOf(id);if(items.length>=(studioOf(id)?.max||8))return;openBrick=items.length;sendBricks(id,[...items,{src,kind}])}
+function removeBrick(id,i){openBrick=Math.max(0,i-1);sendBricks(id,bricksOf(id).filter((b,k)=>k!==i))}
+function moveBrick(id,i,delta){const items=bricksOf(id),to=i+delta;if(to<0||to>=items.length)return;[items[i],items[to]]=[items[to],items[i]];openBrick=to;sendBricks(id,items)}
+// Couleurs d'une brique : une valeur par série, avec un jeu à part pour la barre claire. « auto » efface.
+function brickColorMessage(d,value){
+  const i=Number(d.brick),items=bricksOf(d.id),b=items[i];
+  if(!b)return null;
+  if(d.role==='border')return ['setBarItems',{id:d.id,items:items.map((x,k)=>k===i?{...x,border:value}:x)}];
+  if(!(studioOf(d.id).items[i].roles||[]).includes(d.role))return null;
+  const key=appData?.prefs?.barLight?'light':'colors',set={...(b[key]||{})};
+  if(value==='auto')delete set[d.role];else set[d.role]=value;
+  return ['setBarItems',{id:d.id,items:items.map((x,k)=>k===i?{...x,[key]:set}:x)}];
+}
+function slideBrick(input,commit){
+  colorBusyUntil=commit?0:Date.now()+4000;
+  if(input.nextElementSibling)input.nextElementSibling.textContent=input.value+' px';
+  if(commit)editBrick(input.dataset.id,Number(input.dataset.brick),{width:Number(input.value)});
+}
+const segs=(items,current,label,click)=>`<span class="segmented" role="group" aria-label="${label}">${items.map(([v,l])=>`<button class="seg ${v===current?'on':''}" aria-pressed="${v===current}" onclick="${click(v)}">${l}</button>`).join('')}</span>`;
+function brickEditor(id,b,i,count,light){
+  const has=k=>(b.options||[]).includes(k),row=(label,body)=>`<span>${label}</span><span>${body}</span>`,rows=[];
+  const set=(k,v)=>`editBrick('${id}',${i},{${k}:${typeof v==='string'?`'${v}'`:v}})`;
+  if(b.modes?.length>1)rows.push(row(t('brick.mode'),segs(b.modes.map(m=>[m,t('brick.mode.'+m)]),b.mode,t('brick.mode'),v=>set('mode',v))));
+  if(has('style'))rows.push(row(t('brick.style'),segs(['fill','bars','line'].map(v=>[v,t('brick.style.'+v)]),b.style,t('brick.style'),v=>set('style',v))));
+  if(has('width')){const space=b.kind==='space';rows.push(row(t('brick.width'),`<span class="brick-width"><input type="range" min="${space?2:16}" max="${space?40:120}" step="${space?1:2}" value="${b.width}" data-id="${id}" data-brick="${i}" aria-label="${t('brick.width')}" oninput="slideBrick(this)" onchange="slideBrick(this,true)"><small>${b.width} px</small></span>`));}
+  if(has('font'))rows.push(row(t('bar.font'),segs(['auto','bold','condensed','small'].map(v=>[v,t('brick.font.'+v)]),b.font,t('bar.font'),v=>set('font',v))));
+  if(has('decimals'))rows.push(row(t('brick.decimals'),segs([['auto',t('col.auto')],['0','0'],['1','1']],b.decimals,t('brick.decimals'),v=>set('decimals',v))));
+  const flags=['arrows','units'].filter(has);
+  if(flags.length)rows.push(row(t('brick.show'),`<span class="segmented">${flags.map(f=>`<button class="seg ${b[f]?'on':''}" aria-pressed="${Boolean(b[f])}" onclick="${set(f,!b[f])}">${t('brick.'+f)}</button>`).join('')}</span>`));
+  const own=(light?b.light:b.colors)||{};
+  // Une pastille par série, comme dans iStat ; le nuancier ne s'ouvre que pour celle qu'on règle.
+  const cssOf=v=>isHexColor(v)?v:namedColor(v)?.[1],chips=[],swatch=(role,label,value,fallback,extra='')=>{
+    const on=openRole===role,css=cssOf(value)||fallback;
+    chips.push(`<button type="button" class="role ${on?'on':''}" aria-expanded="${on}" onclick="toggleRole('${role}')"><i${css?` style="background:${css}"`:' class="ink"'}></i>${label}</button>`);
+    if(on)chips.palette=`<span class="wc-colors">${extra}${colorSwatches(value,{id,brick:i,role},{textAuto:true})}</span>`;
+  };
+  for(const role of b.roles||[])swatch(role,t('brick.role.'+role),own[role],cssOf(b.auto?.[role]));
+  if(has('border'))swatch('border',b.border==='none'?t('brick.noBorder'):t('brick.border'),cssOf(b.border)?b.border:b.border==='none'?'none':'auto',b.border==='none'?'transparent':'',`<button class="wc-auto ${b.border==='none'?'on':''}" onclick="${set('border','none')}">${t('brick.none')}</button>`);
+  if(chips.length)rows.push(row(t('brick.colors'),`<span class="roles">${chips.join('')}</span>${chips.palette||''}`));
+  const move=(d,arrow,key,off)=>`<button class="seg" ${off?'disabled':''} title="${t(key)}" aria-label="${t(key)}" onclick="moveBrick('${id}',${i},${d})">${arrow}</button>`;
+  return `<div class="brick-head"><strong>${t('brick.src.'+b.src)}</strong><span>${t('brick.kind.'+b.kind)}</span><span class="wc-move">${move(-1,'←','widget.left',i===0)}${move(1,'→','widget.right',i===count-1)}</span><button class="button" onclick="removeBrick('${id}',${i})">${t('brick.remove')}</button></div><div class="wc-body">${rows.join('')}</div>`;
+}
+function brickStudio(id,p){
+  const s=studioOf(id);
+  if(!s)return '';
+  const items=s.items||[],i=Math.min(openBrick,Math.max(0,items.length-1)),b=items[i],full=items.length>=(s.max||8);
+  const strip=items.map((x,k)=>`<button type="button" class="brick ${k===i?'on':''}" aria-pressed="${k===i}" title="${t('brick.src.'+x.src)} · ${t('brick.kind.'+x.kind)}" onclick="pickBrick(${k})">${x.kind==='space'?`<i style="width:${Math.max(6,x.width)}px"></i>`:shot(x.png,t('brick.kind.'+x.kind))}</button>`).join('');
+  const source=`<select class="field-select" aria-label="${t('brick.source')}" onchange="pickBrickSource(this.value)">${(s.sources||[]).map(v=>`<option value="${v}" ${v===s.source?'selected':''}>${t('brick.src.'+v)}</option>`).join('')}</select>`;
+  const add=(s.kinds||[]).map(k=>`<button type="button" class="shape-card" ${full?'disabled':''} onclick="addBrick('${id}','${k.src}','${k.kind}')"><span class="strip">${k.kind==='space'?'<b class="gap">↔</b>':shot(k.png)}</span>${t('brick.kind.'+k.kind)}</button>`).join('');
+  return `<div class="studio${p.barLight?' light':''}"><div class="brick-strip" role="group" aria-label="${t('brick.title')}">${strip}</div>${b?brickEditor(id,b,i,items.length,p.barLight):''}<div class="brick-add"><div class="brick-head"><strong>${t('brick.add')}</strong>${source}${full?`<small>${t('brick.full',{n:s.max})}</small>`:''}</div><div class="shape-grid">${add}</div></div></div>`;
+}
 function widgetConfigRows(p){
   const enabled=(p.menuBarWidgets||[]).filter(id=>WIDGETS.some(([w])=>w===id));
   const config=p.menuBarWidgetConfig||{},panels=p.widgetPanelConfig||{};
@@ -235,20 +304,23 @@ function widgetConfigRows(p){
   const ordered=[...enabled.map(id=>WIDGETS.find(([w])=>w===id)),
                  ...WIDGETS.filter(([w])=>!enabled.includes(w))];
   return ordered.map(([id],index)=>{
-    const label=t('mw.'+id),on=enabled.includes(id),cfg=config[id]||{},shapes=WIDGET_SHAPES[id]||['text'];
-    const shape=cfg.shape&&shapes.includes(cfg.shape)?cfg.shape:shapes[0],color=cfg.color||'auto',open=on&&openWidget===id;
+    const label=t('mw.'+id),on=enabled.includes(id),cfg=config[id]||{},shapes=WIDGET_SHAPES[id]||['text'],custom=cfg.shape==='custom'&&BRICK_WIDGETS.includes(id);
+    const shape=custom?'custom':cfg.shape&&shapes.includes(cfg.shape)?cfg.shape:shapes[0],color=cfg.color||'auto',open=on&&openWidget===id;
     const onOff=`<button type="button" class="switch${on?' on':''}" role="switch" aria-checked="${on}" aria-label="${t(on?'widget.hide':'widget.show',{label})}" title="${t(on?'widget.hide':'widget.show',{label})}" onclick="send('setMenuBarWidget',{id:'${id}',on:${!on}})"></button>`;
     // Déplacement dans la barre des menus : ← vers la gauche, → vers la droite. Désactivés en butée.
     const move=on&&enabled.length>1?`<span class="wc-move"><button class="seg" ${index===0?'disabled':''} title="${t('widget.left')}" aria-label="${t('widget.left')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:-1})">←</button><button class="seg" ${index===enabled.length-1?'disabled':''} title="${t('widget.right')}" aria-label="${t('widget.right')}" onclick="send('moveMenuBarWidget',{id:'${id}',delta:1})">→</button></span>`:'';
-    const head=`<div class="wc-head">${onOff}<button type="button" class="wc-name" ${on?`aria-expanded="${open}" onclick="toggleWidgetOptions('${id}')"`:'disabled'}><span>${label}</span>${on?`<small>${t('shape.'+shape)}</small>`:''}</button>${move}</div>`;
-    if(!open)return `<div class="wc-item">${head}</div>`;
-    const shapeSel=`<span class="segmented">${shapes.map(s=>`<button class="seg ${shape===s?'on':''}" onclick="send('setMenuBarWidgetStyle',{id:'${id}',shape:'${s}'})">${t('shape.'+s)}</button>`).join('')}</span>`;
+    const head=`<div class="wc-head">${onOff}<button type="button" class="wc-name" ${on?`aria-expanded="${open}" onclick="toggleWidgetOptions('${id}')"`:'disabled'}><span>${label}</span>${on?`<small>${t('shape.'+shape)}</small>`:''}${on?`<span class="wc-shot${p.barLight?' light':''}">${shot((p.barStrip||[]).find(x=>x.id===id)?.src)}</span>`:''}</button>${move}</div>`;
+    if(!open)return `<div class="wc-item" id="wc-${id}">${head}</div>`;
+    // Vignettes dessinées par le natif ; tant qu'elles ne sont pas arrivées, le nom seul suffit à choisir.
+    const shots=new Map((studioOf(id)?.shapes||[]).map(x=>[x.id,x.src]));
+    const pickShape=s=>`send('setMenuBarWidgetStyle',{id:'${id}',shape:'${s}'})`;
+    const shapeSel=`<div class="shape-grid${p.barLight?' light':''}">${[...(BRICK_WIDGETS.includes(id)?['custom']:[]),...shapes].map(s=>`<button type="button" class="shape-card ${shape===s?'on':''}" aria-pressed="${shape===s}" onclick="${pickShape(s)}"><span class="strip">${s==='custom'?'<b class="gap">+</b>':shot(shots.get(s))}</span>${t('shape.'+s)}</button>`).join('')}</div>`;
     const colorSel=`<span class="wc-colors">${colorSwatches(color,{id})}</span>`,disp=displayValue(cfg.display);
     const dispSel=`<span class="wc-display"><span class="segmented" role="group" aria-label="${t('wc.display.label')}">${WIDGET_DISPLAYS.map(m=>`<button class="seg ${disp===m?'on':''}" aria-pressed="${disp===m}"${m==='auto'?` title="${t('wc.display.autoHint')}"`:''} onclick="send('setMenuBarWidgetStyle',{id:'${id}',display:'${m}'})">${t('wc.display.'+m)}</button>`).join('')}</span></span>`;
     const secs=PANEL_SECTIONS[id]||[],pcfg=panels[id]||{};
     const secSel=secs.length?`<span>${t('widget.panel')}</span><span><span class="segmented many">${secs.map(key=>{const sOn=pcfg[key]!==false;return `<button class="seg ${sOn?'on':''}" aria-pressed="${sOn}" onclick="send('setWidgetPanelSection',{id:'${id}',section:'${key}',on:${!sOn}})">${t('panel.'+id+'.'+key)}</button>`}).join('')}</span></span>`:'';
     const els=elementColorRows(id,p.widgetElementColors);
-    return `<div class="wc-item open">${head}<div class="wc-body"><span>${t('wc.shape')}</span><span>${shapeSel}</span><span>${t('wc.color')}</span>${colorSel}<span>${t('wc.display.label')}</span>${dispSel}${secSel}${els?`<span></span>${els}`:''}</div>${apiWidgetAccountRow(id,cfg)}</div>`;
+    return `<div class="wc-item open" id="wc-${id}">${head}${shapeSel}${custom?brickStudio(id,p):''}<div class="wc-body">${custom?'':`<span>${t('wc.color')}</span>${colorSel}<span>${t('wc.display.label')}</span>${dispSel}`}${secSel}${els?`<span></span>${els}`:''}</div>${apiWidgetAccountRow(id,cfg)}</div>`;
   }).join('');
 }
 let appData=null,currentView='overview';
@@ -329,7 +401,7 @@ function quotaTop(accounts){
   const rows=accounts.map(StatusQuotaView.accountSummary);
   const x=rows.find(r=>r.account.accountId===chosenAccount)||rows.find(r=>r.weekly)||rows[0];
   if(!x)return '';
-  return `<div class="sheet"><div class="quota-top">${StatusQuotaView.hero(rows,x,148)}<div>${rows.map(r=>StatusQuotaView.lane(r,r===x&&rows.length>1)).join('')}${rows.some(r=>r.weekly)?StatusQuotaView.dayScale():''}</div></div></div>`;
+  return `<div class="sheet"><div class="quota-top">${StatusQuotaView.hero(rows,x,148)}<div>${StatusQuotaView.lanes(rows,x)}</div></div></div>`;
 }
 function setAccountSort(value){if(['remaining','reset','name'].includes(value)){accountSort=value;render();}}
 function sortedAccounts(accounts,mode=accountSort){return [...accounts].sort(mode==='name'?(a,b)=>String(a.label).localeCompare(String(b.label),I.locale):mode==='reset'?compareByReset:compareByRemaining);}
@@ -473,8 +545,8 @@ function barPreview(data,p){
   const quotas=['openai','claude'].map(provider=>{const q=menuBarQuota(data,provider),style=p.providerIconStyles?.[provider]||'boldRing';
     const pct=q.remaining===null?'—':I.pct(Math.round(q.remaining*100));
     return `<div class="bar-item" title="${t('bar.tip',{name:PROVIDER_NAME[provider],kind:kindLabel(q.kind),pct})}">${iconSvg(style,q.remaining,ICON_COLORS[provider],26)}<span>${PROVIDER_NAME[provider]} <b>${pct}</b></span></div>`}).join('');
-  const system=(p.menuBarWidgets||[]).map(id=>(WIDGETS.find(([w])=>w===id)?t('mw.'+id):null)).filter(Boolean).map(l=>`<span class="bar-chip">${esc(l)}</span>`).join('');
-  return `<div class="bar-preview" aria-label="${t('bar.previewAria')}">${quotas}${system?`<i class="bar-sep"></i>${system}`:''}</div>`;
+  const system=(p.barStrip||[]).filter(x=>WIDGETS.some(([w])=>w===x.id)&&PNG_SRC.test(x.src)).map(x=>`<button type="button" class="bar-shot" title="${t('bar.edit',{name:t('mw.'+x.id)})}" onclick="editWidget('${x.id}')">${shot(x.src,t('mw.'+x.id))}</button>`).join('');
+  return `<div class="bar-preview${p.barLight?' light':''}" aria-label="${t('bar.previewAria')}"><span class="bar-system">${system}</span>${quotas}</div>`;
 }
 function quotaIconRow(data,p,provider){
   const q=menuBarQuota(data,provider),style=p.providerIconStyles?.[provider]||'boldRing',accounts=accountsOf(data,provider);
@@ -514,10 +586,19 @@ function classicLayoutRow(p){
 // tous les widgets ; chacun peut ensuite avoir sa propre forme. L'icône des quotas garde la sienne.
 const BAR_FONTS=['system','condensed','rounded','mono'];
 function iconFamilyRow(p){
-  const config=p.menuBarWidgetConfig||{},shown=p.menuBarWidgets||[],shapes=new Set(shown.map(id=>config[id]?.shape||WIDGET_SHAPES[id]?.[0]));
-  const current=shapes.size===1?[...shapes][0]:'',font=BAR_FONTS.includes(p.menuBarFont)?p.menuBarFont:'system';
-  const cards=(p.iconFamilies||[]).filter(f=>/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(f.src)).map(f=>`<button type="button" class="family${current===f.id?' on':''}" aria-pressed="${current===f.id}" onclick="send('applyIconFamily',{family:'${esc(f.id)}'})"><span class="strip"><img src="${f.src}" alt=""></span>${t('family.'+f.id)}</button>`).join('');
-  return `${cards?`<div class="families" role="group" aria-label="${t('bar.families')}">${cards}</div>`:''}<div class="sub-row"><div class="setting-copy"><strong>${t('bar.font')}</strong><small>${t('bar.fontDesc')}</small></div><span class="segmented" role="group" aria-label="${t('bar.font')}">${BAR_FONTS.map(f=>`<button class="seg ${font===f?'on':''}" aria-pressed="${font===f}" onclick="send('setMenuBarFont',{value:'${f}'})">${t('bar.font.'+f)}</button>`).join('')}</span></div>`;
+  const font=BAR_FONTS.includes(p.menuBarFont)?p.menuBarFont:'system';
+  const cards=(p.iconFamilies||[]).filter(f=>PNG_SRC.test(f.src)).map(f=>`<button type="button" class="family${f.on?' on':''}" aria-pressed="${Boolean(f.on)}" onclick="send('applyIconFamily',{family:'${esc(f.id)}'})"><span class="strip">${shot(f.src)}</span>${t('family.'+f.id)}</button>`).join('');
+  return `${cards?`<div class="families${p.barLight?' light':''}" role="group" aria-label="${t('bar.families')}">${cards}</div>`:''}<div class="sub-row"><div class="setting-copy"><strong>${t('bar.font')}</strong><small>${t('bar.fontDesc')}</small></div>${segs(BAR_FONTS.map(f=>[f,t('bar.font.'+f)]),font,t('bar.font'),f=>`send('setMenuBarFont',{value:'${f}'})`)}</div>`;
+}
+// Palettes : trois couleurs qui habillent d'un coup toutes les icônes (ou tous les popups) laissées en « Auto ».
+function paletteCards(p,current,action,skip){
+  return `<div class="palettes" role="group">${(p.barPalettes||[]).filter(x=>x.id!==skip).map(x=>{const c=(x.colors||[]).filter(isHexColor);
+    return `<button type="button" class="palette${current===x.id?' on':''}" aria-pressed="${current===x.id}" onclick="send('${action}',{value:'${esc(x.id)}'})"><span>${(c.length?c:['var(--text)','var(--muted)','var(--track)']).map(h=>`<i style="background:${h}"></i>`).join('')}</span>${t('palette.'+x.id)}</button>`}).join('')}</div>`;
+}
+function barColorSettings(p){
+  const alerts=p.barAlertColors!==false;
+  return `<section class="setting stack" data-group="menubar" data-part="colors"><div class="setting-copy"><strong>${t('palette.bar')}</strong><small>${t('palette.barDesc')}</small></div>${paletteCards(p,p.barPalette||'mono','setBarPalette')}<div class="sub-row"><div class="setting-copy"><strong>${t('palette.alerts')}</strong><small>${t('palette.alertsDesc')}</small></div><button type="button" class="switch${alerts?' on':''}" role="switch" aria-checked="${alerts}" aria-label="${t('palette.alerts')}" onclick="send('setBarAlertColors',{on:${!alerts}})"></button></div></section>
+  <section class="setting stack" data-group="menubar" data-part="colors"><div class="setting-copy"><strong>${t('palette.popup')}</strong><small>${t('palette.popupDesc')}</small></div>${paletteCards(p,p.popupPalette||'theme','setPopupPalette','mono')}</section>`
 }
 // Popup des quotas : quatre niveaux, du plus laconique au plus complet (mêmes niveaux que son pied).
 const QUOTA_LEVELS=[0,1,2,3];
@@ -534,11 +615,12 @@ function systemSpacingSettings(p){
   return `<section class="setting stack" data-group="menubar" data-part="layout"><div class="setting-copy"><strong>${t('sys.sp.title')}</strong><small>${t('sys.sp.desc')}</small></div><div style="display:grid;gap:14px"><div class="sub-row layout-row" data-layout="system-spacing"><span class="segmented">${buttons}</span>${current==='custom'?`<small>${t('sys.sp.custom')}</small>`:''}</div></div><p class="connection-note" role="status">${t('sys.sp.note')}</p></section>`;
 }
 function menuBarSettings(data,p){
-  return `<section class="setting stack" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('bar.preview')}</strong><small>${t('bar.desc')}</small></div>${barPreview(data,p)}</section>
+  return `<section class="setting stack" data-group="menubar" data-part="bar"><div class="setting-copy"><strong>${t('bar.preview')}</strong><small>${t('bar.desc')}</small></div>${barPreview(data,p)}<div class="sub-row"><div class="setting-copy"><small>${t('bar.toneDesc')}</small></div>${segs([[false,t('bar.tone.dark')],[true,t('bar.tone.light')]],Boolean(p.barLight),t('bar.tone'),v=>`send('setBarTone',{light:${v}})`)}</div></section>
   ${quotaDetailRow(p)}
   <section class="setting stack" data-group="menubar" data-part="quotas"><div class="setting-copy"><strong>${t('bar.quotas')}</strong><small>${t('bar.quotasDesc')}</small></div><div style="display:grid;gap:16px">${['openai','claude'].map(pr=>quotaIconRow(data,p,pr)).join('')}</div><div class="quota-icon-actions"><button class="button" onclick="send('previewMenuIcons',{provider:'openai'})">${t('bar.compare',{name:'OpenAI'})}</button><button class="button" onclick="send('previewMenuIcons',{provider:'claude'})">${t('bar.compare',{name:'Claude'})}</button><button class="button" onclick="send('closeMenuIconPreviews')">${t('set.icons.close')}</button></div></section>
   <section class="setting stack" data-group="menubar" data-part="icons"><div class="setting-copy"><strong>${t('bar.system')}</strong><small>${t('bar.systemDesc')}</small></div>${iconFamilyRow(p)}${classicLayoutRow(p)}${widgetPopupModeRow(p)}</section>
   <section class="setting wc-list" data-group="menubar" data-part="icons">${widgetConfigRows(p)}</section>
+  ${barColorSettings(p)}
   ${iconLayoutSettings(p)}
   ${systemSpacingSettings(p)}`;
 }
@@ -550,8 +632,23 @@ function updateSettings(p){
   return `<section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.update.title',{v:esc(u.version||'—')})}</strong><small>${t('set.update.desc')}</small></div>${check}</section>
   ${u.available?`<section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.update.auto.title')}</strong><small>${t('set.update.auto.desc')}</small></div>${toggle(u.automatic,'toggleAutoUpdates',t('set.update.auto.title'))}</section>`:''}`;
 }
+// Aspect des quotas : disposition, jauge et cadran, avec des aperçus faits du même code que la page et le popup.
+function quotaStyleSettings(p){
+  const Q=StatusQuotaView,st=p.quotaStyle||{},now=Date.now()/1000;
+  const row=(id,provider,left,days,margin)=>({account:{accountId:id,provider,label:''},connected:true,left,margin,sev:'',ink:Q.INK[provider],weekly:{windowId:'seven_day',durationMinutes:10080,usedPercent:100-left,resetsAt:now+days*86400}});
+  const rows=[row('a','claude',62,3.4,13),row('b','openai',86,5.6,6)];
+  const cards=(key,list,current,draw,cls='')=>`<div class="qs-grid ${cls}" role="group" aria-label="${t('qs.'+key)}">${list.map(v=>`<button type="button" class="qs ${v===current?'on':''}" aria-pressed="${v===current}" onclick="send('setQuotaStyle',{key:'${key}',value:'${v}'})"><span class="strip" aria-hidden="true">${draw(v)}</span>${t(`qs.${key}.${v}`)}</button>`).join('')}</div>`;
+  const pick=(key,list)=>list.includes(st[key])?st[key]:list[0];
+  const mini=v=>v==='rings'?`<span class="mini rings">${rows.map(r=>Q.ring(30,4,r.left,r.ink)).join('')}</span>`:`<span class="mini ${v}">${rows.map((r,i)=>`<span class="axis${v==='bars'?' full':''}">${Q.gauge(r.left,r.ink,{at:v==='bars'?'left:0;width:100%':`left:${[16,40][i]}%;width:50%`,fromLeft:v==='bars'})}</span>`).join('')}</span>`;
+  const block=(key,body)=>`<div class="qs-block"><strong>${t('qs.'+key)}</strong>${body}</div>`;
+  return `<section class="setting stack" data-group="general" data-part="quotas"><div class="setting-copy"><strong>${t('qs.title')}</strong><small>${t('qs.desc')}</small></div>
+    ${block('layout',cards('layout',Q.LAYOUTS,pick('layout',Q.LAYOUTS),mini,'big'))}
+    ${pick('layout',Q.LAYOUTS)==='rings'?'':block('shape',cards('shape',Q.SHAPES,pick('shape',Q.SHAPES),v=>`<span class="axis full">${Q.gauge(62,Q.INK.claude,{shape:v,at:'left:0;width:100%',fromLeft:true})}</span>`))}
+    ${block('dial',cards('dial',Q.DIALS,pick('dial',Q.DIALS),v=>Q.dial(rows,rows[0],64,v),'dials'))}</section>`;
+}
 function settingsAll(data){const p=data.prefs||{},
   theme=p.theme||'blueprint',themeSwatches=THEMES.map(th=>`<button class="theme-swatch ${theme===th.id?'on':''}" aria-pressed="${theme===th.id}" onclick="send('setTheme',{value:'${th.id}'})"><span class="chip" style="background:${th.bg}"><i style="background:${th.blue};width:78%"></i><i style="background:${th.purple};width:46%"></i></span>${t('theme.'+th.id)}</button>`).join('');return `  ${menuBarSettings(data,p)}
+  ${quotaStyleSettings(p)}
   <section class="setting stack" data-group="general" data-part="look"><div class="setting-copy"><strong>${t('set.theme.title')}</strong><small>${t('set.theme.desc')}</small></div><div class="theme-swatch-grid">${themeSwatches}</div></section>
   <section class="setting" data-group="general" data-part="look"><div class="setting-copy"><strong>${t('set.language.title')}</strong><small>${t('set.language.desc')}</small></div><div class="segmented">${[['auto',t('set.language.auto')],['fr','Français'],['en','English'],['it','Italiano'],['es','Español']].map(([v,l])=>`<button class="seg ${(p.language||'auto')===v?'on':''}" onclick="send('setLanguage',{value:'${v}'})">${l}</button>`).join('')}</div></section>
   <section class="setting" data-group="general" data-part="app"><div class="setting-copy"><strong>${t('set.login.title')}</strong><small>${t('set.login.desc')}</small></div>${toggle(p.launchAtLogin,'toggleLaunchAtLogin',t('set.login.title'))}</section>
@@ -573,7 +670,7 @@ function optionsOf(data,group,part=null){
 }
 const optionsSection=(data,group)=>`${secHead(t('nav.options'))}<div class="sheet">${optionsOf(data,group)}</div>`;
 // Pages de réglages : un panneau par sujet.
-const SETTINGS_PAGES={general:['look','app'],accounts:[],menubar:['bar','quotas','icons','layout'],alerts:[null]};
+const SETTINGS_PAGES={general:['look','quotas','app'],accounts:[],menubar:['bar','icons','colors','quotas','layout'],alerts:[null]};
 function settingsView(data,page='general'){
   if(!(page in SETTINGS_PAGES))page='general';
   const content=page==='accounts'?connectionsView(data):SETTINGS_PAGES[page].map(part=>`<div class="sheet">${optionsOf(data,page,part)}</div>`).join('');
@@ -732,6 +829,7 @@ function render(){
   // Sélecteur de couleur du système ouvert : on ne remplace pas son champ, on repasse juste après.
   if(colorPickerBusy()){setTimeout(render,1000);return}
   document.documentElement.dataset.theme=appData.prefs?.theme||'blueprint';
+  StatusQuotaView.setStyle(appData.prefs?.quotaStyle);
   const page=VIEWS[currentView],box=document.querySelector('#'+currentView),focused=document.activeElement;
   // Une durée en cours de saisie ou une liste ouverte n'est pas redessinée sous les doigts.
   const typing=focused&&/^(INPUT|SELECT)$/.test(focused.tagName)&&focused.type!=='checkbox'&&box?.contains?.(focused);

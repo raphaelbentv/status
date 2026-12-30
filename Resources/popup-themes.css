@@ -170,3 +170,7 @@ html[data-theme="widget"] #providers>.sec+.sec{background:linear-gradient(160deg
 html:is([data-theme="phosphore"],[data-theme="circuit"]) .p-t>h2{flex:1}
 html:is([data-theme="phosphore"],[data-theme="circuit"]) .tool{font-size:10px;letter-spacing:-.05em}
 html:is([data-theme="phosphore"],[data-theme="circuit"]) .p-seg>button{font-size:10px;padding:0 2px}
+
+/* Palette des popups choisie par l'utilisateur : le texte posé sur l'accent s'adapte à sa clarté. */
+html[data-palette="own"] :is(.p-seg>button.on,.p-b.go){background:var(--accent)!important;color:var(--on-accent)!important;box-shadow:none}
+html[data-palette="own"] .p-g>i[style*="--accent"]{background:var(--accent)!important}

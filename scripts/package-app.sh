@@ -17,7 +17,7 @@ clang -fobjc-arc -O2 -I "$ROOT/Native" -F "$SPARKLE" -Wl,-rpath,@executable_path
   "$ROOT/Native/StatusClaudeSession.m" "$ROOT/Native/StatusClaudeBridge.m" "$ROOT/Native/StatusAwake.m" "$ROOT/Native/StatusRamCleaner.m" "$ROOT/Native/StatusSleepInfo.m" \
   "$ROOT/Native/StatusSystemMonitor.m" "$ROOT/Native/StatusPanelInfo.m" "$ROOT/Native/StatusKeyboardLock.m" \
   "$ROOT/Native/StatusCodexServer.m" "$ROOT/Native/StatusCost.m" \
-  "$ROOT/Native/StatusFx.m" "$ROOT/Native/StatusDisplays.m" "$ROOT/Native/StatusMenuBarWidgets.m" "$ROOT/Native/StatusI18n.m" "$ROOT/Native/StatusUpdater.m" -o "$BUILD"
+  "$ROOT/Native/StatusFx.m" "$ROOT/Native/StatusDisplays.m" "$ROOT/Native/StatusMenuBarWidgets.m" "$ROOT/Native/StatusBarItems.m" "$ROOT/Native/StatusI18n.m" "$ROOT/Native/StatusUpdater.m" -o "$BUILD"
 
 rm -rf "$OUTPUT"
 mkdir -p "$OUTPUT/Contents/MacOS" "$OUTPUT/Contents/Resources/themes"

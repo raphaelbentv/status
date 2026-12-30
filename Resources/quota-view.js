@@ -71,9 +71,44 @@ function renewalDay(ms){
 }
 const meter=x=>`role="meter" aria-label="${t('menu.remaining',{label:esc(I.label(x.weekly.label)||x.weekly.windowId||'Quota')})}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.left}" aria-valuetext="${t('menu.valueText',{used:I.pct(100-x.left),left:I.pct(x.left)})}"`;
 const paceText=x=>x.margin===null?'':x.margin<0?t('pop.fast',{n:-x.margin}):t('pop.margin',{n:x.margin});
+// ── Aspect choisi dans Général (même réglage pour la fenêtre et le popup) ──
+const LAYOUTS=['calendar','bars','rings'],DIALS=['arcs','ticks','half','level','digits'];
+// « theme » garde la matière du thème ; hatch, blocks, slant, cursor, neon, line et pill sont les jauges d'origine.
+const SHAPES=['theme','tube','pill','line','neon','hatch','blocks','slant','cursor','knob','needle','beads','ticks','stairs','heat'];
+const STYLE={layout:'calendar',shape:'theme',dial:'arcs'};
+function setStyle(style){
+  STYLE.layout=LAYOUTS.includes(style?.layout)?style.layout:'calendar';
+  STYLE.shape=SHAPES.includes(style?.shape)?style.shape:'theme';
+  STYLE.dial=DIALS.includes(style?.dial)?style.dial:'arcs';
+}
+// Jauge droite : la partie allumée est ce qui reste. Sur le calendrier elle est calée à droite (vers le
+// renouvellement) ; pleine largeur, elle part de la gauche. `at` : position et largeur en style CSS.
+function gauge(left,ink,{shape=STYLE.shape,at='',attrs='',fromLeft=false}={}){
+  const side=fromLeft?' from-left':'';
+  return shape==='theme'?`<span class="tube${side}" style="${at}"${attrs}><i style="width:${left}%;background:${ink};color:${ink}"></i></span>`
+    :`<span class="bar g-${shape}${side}" style="${at};color:${ink}"${attrs}><i style="width:${left}%"></i></span>`;
+}
+// Les autres cadrans ne montrent que le compte choisi : un seul chiffre, une seule forme.
+function dialShape(x,size,style){
+  const c=size/2,left=x.left??0;
+  if(style==='digits')return '';
+  if(style==='level'){  // niveau : le disque se vide par le haut
+    const r=c-2,y=c+r-2*r*left/100,id='lv-'+size+'-'+left;
+    return `<svg class="flat" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><clipPath id="${id}"><circle cx="${c}" cy="${c}" r="${r-3}"/></clipPath><circle cx="${c}" cy="${c}" r="${r}" style="stroke:${x.ink}" stroke-width="1.5"/><g clip-path="url(#${id})"><rect x="0" y="0" width="${size}" height="${size}" style="fill:var(--fill)"/><rect x="0" y="${y.toFixed(1)}" width="${size}" height="${size}" style="fill:${x.ink}" opacity=".38"/><rect x="0" y="${y.toFixed(1)}" width="${size}" height="1.5" style="fill:${x.ink}"/></g></svg>`;
+  }
+  const width=size*(style==='half'?.09:.12),r=c-width/2-1;
+  if(style==='half'){  // compteur ouvert en bas, avec son curseur
+    const a=v=>(150+240*v/100)*Math.PI/180,pt=v=>`${(c+r*Math.cos(a(v))).toFixed(2)} ${(c+r*Math.sin(a(v))).toFixed(2)}`;
+    const arc=(from,to)=>`M${pt(from)}A${r} ${r} 0 ${(to-from)*2.4>180?1:0} 1 ${pt(to)}`;
+    const [kx,ky]=pt(left).split(' ');
+    return `<svg class="flat" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${arc(0,100)}" fill="none" style="stroke:var(--track)" stroke-width="${width}" stroke-linecap="round"/>${left>0?`<path d="${arc(0,left)}" fill="none" style="stroke:${x.ink}" stroke-width="${width}" stroke-linecap="round"/>`:''}<circle cx="${kx}" cy="${ky}" r="${(width*.72).toFixed(2)}" style="fill:var(--text);stroke:none"/></svg>`;
+  }
+  const n=40,lit=Math.round(left/100*n);  // graduations
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${Array.from({length:n},(_,k)=>{const g=k/n*2*Math.PI,q=(d)=>`${(c+d*Math.cos(g)).toFixed(2)} ${(c+d*Math.sin(g)).toFixed(2)}`;return `<path d="M${q(r-width/2)}L${q(r+width/2)}" style="stroke:${k<lit?x.ink:'var(--track)'}" stroke-width="${(size*.026).toFixed(2)}" stroke-linecap="round"/>`}).join('')}</svg>`;
+}
 // Cadran : un arc par compte, le premier à se renouveler dehors. Au-delà de trois, les arcs deviendraient
 // illisibles : seul le compte choisi reste, les autres sont sur le calendrier.
-function dial(rows,x,size=112){
+function dial(rows,x,size=112,style=STYLE.dial){
   const width=Math.round(size*.054),gap=Math.round(size*.027),c=size/2,shown=rows.filter(r=>r.weekly);
   const arcs=(shown.length>3?shown.filter(r=>r===x):shown).map((r,i)=>{
     const radius=c-width/2-i*(width+gap),L=2*Math.PI*radius,len=r.left/100*L,ideal=idealLeft(r.weekly),far=r===x?'':' class="far"';
@@ -81,7 +116,7 @@ function dial(rows,x,size=112){
     return `<circle ${at}${far} style="stroke:var(--track)" stroke-width="${width}"/>${r.left>0?`<circle ${at}${far} style="stroke:${r.ink}" stroke-width="${width}" stroke-dasharray="${len.toFixed(2)} ${(L-len).toFixed(2)}"/>`:''}${ideal!==null&&r===x?`<circle class="pace" ${at} stroke-width="${width+4}" stroke-dasharray="2 ${(L-2).toFixed(2)}" stroke-dashoffset="${(1-ideal/100*L).toFixed(2)}"/>`:''}`;
   }).join('')||`<circle cx="${c}" cy="${c}" r="${c-width/2}" style="stroke:var(--track)" stroke-width="${width}"/>`;
   const ideal=x.weekly?idealLeft(x.weekly):null;
-  return `<span class="ring dial r-big" style="width:${size}px;height:${size}px"${ideal===null?'':` title="${t('pop.pace',{v:I.pct(Math.round(ideal))})}"`}${x.weekly?' '+meter(x):''}><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${arcs}</svg><span class="in"><b class="value ${x.sev}">${x.left===null?'—':`${x.left}<small>%</small>`}</b></span></span>`;
+  return `<span class="ring dial r-big d-${style}" style="width:${size}px;height:${size}px"${ideal===null?'':` title="${t('pop.pace',{v:I.pct(Math.round(ideal))})}"`}${x.weekly?' '+meter(x):''}>${style==='arcs'?`<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${arcs}</svg>`:dialShape(x,size,style)}<span class="in"><b class="value ${x.sev}">${x.left===null?'—':`${x.left}<small>%</small>`}</b></span></span>`;
 }
 function hero(rows,x,size){
   const a=x.account,w=x.weekly,ms=w?w.resetsAt*1000:0,name=`<b>${esc(a.label||PROVIDERS[a.provider])}</b>`;
@@ -99,7 +134,26 @@ function lane(x,on){
   const a=x.account,w=x.weekly,days=w?(w.resetsAt-Date.now()/1000)/86400:0,span=w?(fin(w.durationMinutes)&&w.durationMinutes>0?w.durationMinutes/1440:7):0;
   const from=Math.max(0,50+(days-span)/14*100),to=Math.min(100,50+days/14*100);
   const tip=w?`${t('menu.renewal',{v:reset(w)})}${x.margin===null?'':' · '+paceText(x)}`:'';
-  return `<button type="button" class="lane${on?' on':''}" aria-pressed="${Boolean(on)}" data-f="lane-${esc(a.accountId)}" data-id="${esc(a.accountId)}" title="${esc(tip)}" onclick="chooseAccount(this.dataset.id)"><span class="lane-h"><span class="k app" title="${esc(a.label)}">${esc(a.label)}</span>${x.margin!==null&&x.margin<0?`<span class="fast">${t('pop.tooFast')}</span>`:''}<span class="when">${w?resetShort(w):x.connected?'':t('menu.notConnected')}</span><span class="v ${x.sev}">${x.left===null?'—':I.pct(x.left)}</span></span>${w?`<span class="axis"><span class="tube" style="left:${from.toFixed(2)}%;width:${(to-from).toFixed(2)}%" ${meter(x)}><i style="width:${x.left}%;background:${x.ink};color:${x.ink}"></i></span></span>`:''}</button>`;
+  return `<button type="button" class="lane${on?' on':''}" aria-pressed="${Boolean(on)}" data-f="lane-${esc(a.accountId)}" data-id="${esc(a.accountId)}" title="${esc(tip)}" onclick="chooseAccount(this.dataset.id)"><span class="lane-h"><span class="k app" title="${esc(a.label)}">${esc(a.label)}</span>${x.margin!==null&&x.margin<0?`<span class="fast">${t('pop.tooFast')}</span>`:''}<span class="when">${w?resetShort(w):x.connected?'':t('menu.notConnected')}</span><span class="v ${x.sev}">${x.left===null?'—':I.pct(x.left)}</span></span>${w?`<span class="axis">${gauge(x.left,x.ink,{at:`left:${from.toFixed(2)}%;width:${(to-from).toFixed(2)}%`,attrs:' '+meter(x)})}</span>`:''}</button>`;
+}
+// Barre pleine largeur, comme à l'origine : ce qui reste, et l'heure du renouvellement. Le petit trait marque
+// où en serait une consommation régulière.
+function barRow(x,on){
+  const a=x.account,w=x.weekly,ideal=w?idealLeft(w):null;
+  const when=w?`${resetShort(w)} · ${I.date(w.resetsAt*1000,{weekday:'short',hour:'2-digit',minute:'2-digit'})}`:x.connected?'':t('menu.notConnected');
+  return `<button type="button" class="lane wide${on?' on':''}" aria-pressed="${Boolean(on)}" data-f="lane-${esc(a.accountId)}" data-id="${esc(a.accountId)}" title="${esc(paceText(x))}" onclick="chooseAccount(this.dataset.id)"><span class="lane-h"><span class="k app" title="${esc(a.label)}">${esc(a.label)}</span><span class="v ${x.sev}">${x.left===null?'—':I.pct(x.left)}</span></span>${w?`<span class="axis full">${gauge(x.left,x.ink,{at:'left:0;width:100%',attrs:' '+meter(x),fromLeft:true})}${ideal===null?'':`<u style="left:${ideal.toFixed(2)}%"></u>`}</span>`:''}<span class="lane-f"><span class="when">${when}</span>${x.margin!==null&&x.margin<0?`<span class="fast">${t('pop.tooFast')}</span>`:''}</span></button>`;
+}
+// Un anneau par compte.
+function ringCell(x,on){
+  const a=x.account,w=x.weekly,value=`<b class="value ${x.sev}">${x.left===null?'—':`${x.left}<small>%</small>`}</b>`;
+  return `<button type="button" class="lane cell${on?' on':''}" aria-pressed="${Boolean(on)}" data-f="lane-${esc(a.accountId)}" data-id="${esc(a.accountId)}" title="${esc(paceText(x))}" onclick="chooseAccount(this.dataset.id)">${w&&x.left!==null?quotaRing(w,INK[a.provider],72,6,value):ring(72,6,0,'',value)}<span class="k app" title="${esc(a.label)}">${esc(a.label)}</span><span class="when">${w?resetShort(w):x.connected?'':t('menu.notConnected')}</span></button>`;
+}
+// Tous les comptes, dans la disposition choisie.
+function lanes(rows,x,layout=STYLE.layout){
+  const on=r=>r===x&&rows.length>1;
+  if(layout==='bars')return rows.map(r=>barRow(r,on(r))).join('');
+  if(layout==='rings')return `<div class="cells">${rows.map(r=>ringCell(r,on(r))).join('')}</div>`;
+  return rows.map(r=>lane(r,on(r))).join('')+(rows.some(r=>r.weekly)?dayScale():'');
 }
 function dayScale(){
   const today=new Date().setHours(12,0,0,0);
@@ -281,5 +335,5 @@ function costTable(c,period){
   const body=Object.keys(PROVIDERS).map(id=>costRows(c,id,period)).join('');
   return body?`<table class="model-table"><thead><tr><th>${t('cost.model')}</th><th>${t('cost.tokens')}</th><th>USD</th>${c.eurPerUsd?'<th>EUR</th>':''}</tr></thead>${body}</table>`:'';
 }
-root.StatusQuotaView={PROVIDERS,INK,fin,ring,quotaSev,quotaColor,idealLeft,quotaRing,exhaustLine,reset,resetShort,bigTime,ageLabel,summaries,accountSummary,dial,windowsFor,historyKey,calendarDays,manualResetLine,fableResetBlock,resetExpiries,billingParts,billingLine,quotaSparkline,fmtTokens,tariffTitle,modelBreakdown,weeklySeriesFor,weeklyChart,costRows,costTable,hero,lane,dayScale,paceText};
+root.StatusQuotaView={LAYOUTS,SHAPES,DIALS,STYLE,setStyle,gauge,lanes,PROVIDERS,INK,fin,ring,quotaSev,quotaColor,idealLeft,quotaRing,exhaustLine,reset,resetShort,bigTime,ageLabel,summaries,accountSummary,dial,windowsFor,historyKey,calendarDays,manualResetLine,fableResetBlock,resetExpiries,billingParts,billingLine,quotaSparkline,fmtTokens,tariffTitle,modelBreakdown,weeklySeriesFor,weeklyChart,costRows,costTable,hero,lane,dayScale,paceText};
 })(typeof window!=='undefined'?window:globalThis);

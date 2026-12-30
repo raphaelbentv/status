@@ -18,6 +18,7 @@
 #import "StatusSleepInfo.h"
 #import "StatusDisplays.h"
 #import "StatusMenuBarWidgets.h"
+#import "StatusBarItems.h"
 #import "StatusIconDesigns.h"
 #import "StatusCost.h"
 #import "StatusFx.h"
@@ -3768,9 +3769,102 @@ static void TestPanelInfo(void) {
     Check(TMParseTrace(@"ip=<script>\nloc=FR") == nil && TMParseTrace(@"<html>") == nil, @"réponse inattendue : rien");
 }
 
+
+// Icônes sur mesure : catalogue, relecture stricte, rendu de chaque brique.
+static NSUInteger TMInkCount(NSData *png) {
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:png];
+    NSUInteger ink = 0;
+    for (NSInteger y = 0; y < rep.pixelsHigh; y++) for (NSInteger x = 0; x < rep.pixelsWide; x++) if ([rep colorAtX:x y:y].alphaComponent > 0.1) ink++;
+    return ink;
+}
+static void TestBarItems(void) {
+    NSString *types = @"EEEEPPPPPPSS";
+    NSDictionary *sample = TMBarSampleSnapshot(types);
+    for (NSString *source in TMBarSources()) for (NSString *kind in TMBarKinds(source)) {
+        NSArray *modes = TMBarModes(source, kind);
+        for (NSString *mode in modes.count ? modes : @[@""]) {
+            NSString *name = [NSString stringWithFormat:@"brique %@ %@ %@", source, kind, mode];
+            NSArray *items = TMBarItemsNormalized(@[@{ @"src": source, @"kind": kind, @"mode": mode }]);
+            Check(items.count == 1, [name stringByAppendingString:@" : acceptée"]);
+            if (!items.count) continue;
+            Check([TMBarItemsNormalized(items) isEqual:items], [name stringByAppendingString:@" : relecture stable"]);
+            NSImage *image = TMBarItemsImage(TMBarItemsResolve(items, sample)), *empty = TMBarItemsImage(TMBarItemsResolve(items, @{}));
+            Check(image.size.height == 18 && image.size.width >= 2 && image.size.width <= 130, [name stringByAppendingString:@" : tient dans la barre"]);
+            Check(empty.size.height == 18, [name stringByAppendingString:@" : sans mesure, pas de plantage"]);
+            if ([kind isEqual:@"space"]) continue;
+            Check(TMInkCount(TMBarPreviewPNG(image, YES)) > 8, [name stringByAppendingString:@" : visible"]);
+            Check(image.isTemplate == ![kind isEqual:@"link"], [name stringByAppendingString:@" : neutre par défaut"]);
+            for (NSString *role in TMBarRoles(items[0], types)) {
+                NSMutableDictionary *tinted = [items[0] mutableCopy];
+                tinted[@"colors"] = @{ role: @"magenta" };
+                NSArray *clean = TMBarItemsNormalized(@[tinted]);
+                Check([clean[0][@"colors"][role] isEqual:@"magenta"], [NSString stringWithFormat:@"%@ : couleur de « %@ » gardée", name, role]);
+                Check(!TMBarItemsImage(TMBarItemsResolve(clean, sample)).isTemplate, [NSString stringWithFormat:@"%@ : « %@ » colorée", name, role]);
+            }
+        }
+    }
+    // Aspect des quotas
+    Check([TMQuotaStyleFromValue(nil) isEqual:(@{ @"layout": @"calendar", @"shape": @"theme", @"dial": @"arcs" })], @"aspect des quotas : défaut");
+    Check([TMQuotaStyleFromValue(@{ @"layout": @"bars", @"shape": @4, @"dial": @"zzz", @"x": @"y" }) isEqual:(@{ @"layout": @"bars", @"shape": @"theme", @"dial": @"arcs" })] && !TMQuotaStyleValues(@"x").count, @"aspect des quotas : listes blanches");
+    // Relecture : rien d'inconnu ne passe.
+    Check(TMBarItemsNormalized(@"x").count == 0 && TMBarItemsNormalized(@[@1, @{ @"src": @"cpu" }, @{ @"src": @"cpu", @"kind": @"zzz" }, @{ @"src": @"disk", @"kind": @"cores" }]).count == 0, @"briques : entrées inconnues refusées");
+    NSDictionary *odd = TMBarItemsNormalized(@[@{ @"src": @"cpu", @"kind": @"history", @"mode": @"zzz", @"width": @9999, @"style": @3, @"border": @"javascript:", @"colors": @{ @"main": @"red;", @"eff": @"cyan" }, @"x": @1 }])[0];
+    Check([odd isEqual:(@{ @"src": @"cpu", @"kind": @"history", @"mode": @"total", @"width": @120, @"style": @"fill", @"border": @"auto" })], @"briques : valeurs ramenées aux valeurs permises");
+    Check([TMBarItemsNormalized(@[@{ @"src": @"cpu", @"kind": @"space", @"width": @(NAN) }])[0][@"width"] isEqual:@8], @"briques : largeur illisible, valeur par défaut");
+    NSMutableArray *many = [NSMutableArray array];
+    for (int i = 0; i < 20; i++) [many addObject:@{ @"src": @"cpu", @"kind": @"value" }];
+    Check(TMBarItemsNormalized(many).count == TMBarMaxItems, @"briques : nombre borné");
+    // Séries selon le Mac
+    NSDictionary *cores = TMBarItemsNormalized(@[@{ @"src": @"cpu", @"kind": @"cores" }])[0];
+    Check([TMBarRoles(cores, @"EEPP") isEqual:(@[@"perf", @"eff"])] && [TMBarRoles(cores, types) count] == 3, @"cœurs : seulement ceux du Mac");
+    // Les bandes par type de cœur s'empilent jusqu'à la charge moyenne.
+    NSDictionary *two = @{ @"families": @[@{ @"id": @"cpu", @"now": @{ @"total": @50, @"core0": @100, @"core1": @0, @"coreTypes": @"EP" }, @"series": @{ @"core0": @[@100, @50], @"core1": @[@0, @50] } }] };
+    NSDictionary *stack = TMBarItemsResolve(TMBarItemsNormalized(@[@{ @"src": @"cpu", @"kind": @"history", @"mode": @"clusters" }]), two)[0];
+    Check([stack[@"series"] isEqual:(@[@[@0.5, @0.25], @[@0, @0.25]])], @"historique par type de cœur : parts de la charge totale");
+    // Signature : mêmes valeurs, même rendu ; une couleur ou une palette change la signature.
+    NSDictionary *style = @{ @"shape": @"custom", @"items": @[cores] };
+    NSDictionary *(^signature)(NSDictionary *) = ^(NSDictionary *s) { return TMWidgetRenderSignatureForDisplay(TMWidgetReadoutStyled(@"cpu", sample, s), @"custom", nil, @"auto", 1, 0); };
+    NSDictionary *before = signature(style);
+    Check([before isEqual:signature(style)], @"sur mesure : signature stable");
+    NSMutableDictionary *red = [cores mutableCopy]; red[@"light"] = @{ @"eff": @"red" };
+    Check(![before isEqual:signature(@{ @"shape": @"custom", @"items": @[red] })], @"sur mesure : une couleur de barre claire redessine");
+    TMSetBarPalette(@"istat");
+    Check(![before isEqual:signature(style)] && !TMWidgetImageStyled(TMWidgetReadoutStyled(@"cpu", sample, style), @"custom", nil).isTemplate, @"palette : redessine et colore les briques");
+    Check(!TMWidgetImageStyled(TMWidgetReadout(@"cpu", sample), @"ring", @"auto").isTemplate, @"palette : colore aussi les formes toutes faites");
+    Check(TMWidgetImageStyled(TMWidgetReadout(@"cpu", sample), @"text", @"auto").isTemplate, @"palette : un texte seul reste neutre");
+    Check([TMBarAutoHex(@"system") isEqual:@"#E45F9D"] && !TMBarAutoHex(@"text"), @"palette : couleur « Auto » de chaque série");
+    TMSetBarPalette(@"mono");
+    Check([TMWidgetDisplayPlan(TMWidgetReadoutStyled(@"cpu", sample, style), @"custom", @"value")[@"imageShape"] isEqual:@"custom"], @"sur mesure : « Affichage » sans effet");
+    Check([TMWidgetResolvedShape(TMWidgetReadoutStyled(@"cpu", sample, @{ @"shape": @"custom" }), @"custom") isEqual:@"bars"], @"sur mesure sans brique : forme naturelle");
+    // Alertes
+    NSDictionary *hot = @{ @"families": @[@{ @"id": @"sensors", @"now": @{ @"tempC": @97 } }] };
+    NSArray *degrees = TMBarItemsNormalized(@[@{ @"src": @"temperature", @"kind": @"value" }]);
+    Check(!TMBarItemsImage(TMBarItemsResolve(degrees, hot)).isTemplate, @"alerte : la valeur se colore");
+    TMSetBarAlertColors(NO);
+    Check(TMBarItemsImage(TMBarItemsResolve(degrees, hot)).isTemplate && TMWidgetImageStyled(TMWidgetReadout(@"temperature", hot), @"ring", nil).isTemplate, @"alertes coupées : tout reste neutre");
+    TMSetBarAlertColors(YES);
+    // Jeux d'icônes
+    for (NSString *set in [TMIconFamilies() arrayByAddingObjectsFromArray:TMBarPresets()]) {
+        NSMutableDictionary *config = [NSMutableDictionary dictionary];
+        for (NSString *wid in TMMenuBarWidgetIDs()) config[wid] = TMIconSetStyle(@{ @"accountId": @"a" }, set, wid);
+        Check(TMIconSetIsActive(set, TMMenuBarWidgetIDs(), config) && [config[@"openaiApi"][@"accountId"] isEqual:@"a"], [set stringByAppendingString:@" : jeu actif, compte API conservé"]);
+        Check(!TMIconSetIsActive([set isEqual:@"rings"] ? @"istat" : @"rings", TMMenuBarWidgetIDs(), config), [set stringByAppendingString:@" : un seul jeu actif"]);
+        Check(TMInkCount(TMIconSetPreview(set, types)) > 200, [set stringByAppendingString:@" : aperçu dessiné"]);
+    }
+    for (NSString *palette in TMBarPalettes()) {
+        NSArray *hexes = TMBarPaletteHexes(palette);
+        BOOL valid = [palette isEqual:@"mono"] ? hexes == nil : hexes.count == 3;
+        for (NSString *hex in hexes) valid = valid && TMWidgetIsHexColor(hex);
+        Check(valid, [@"palette " stringByAppendingString:palette]);
+    }
+    Check([TMBarPaletteFromValue(@"zzz") isEqual:@"mono"] && [TMBarPaletteFromValue(@4) isEqual:@"mono"], @"palette inconnue : neutre");
+    Check(TMScopedInterfacesHaveVPN(@[@"en0", @"utun4"]) && !TMScopedInterfacesHaveVPN(@[@"en0"]) && !TMScopedInterfacesHaveVPN(@[]), @"VPN : reconnu à son interface");
+}
+
 int main(void) {
     @autoreleasepool {
         printf("\n\033[1mStatusQuota — tests\033[0m\n");
+        TestBarItems();
         TestPanelInfo();
         TestCoercion();
         TestCodexExecutableDiscovery();
